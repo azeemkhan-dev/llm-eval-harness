@@ -1,0 +1,19 @@
+To find the total number of blocks Johnny picks up, we need to calculate the number of pieces in each of the three lego sets and then add them all together.
+
+**Step 1: Identify the number of pieces in the first set.**
+The first set has 500 pieces.
+
+**Step 2: Calculate the number of pieces in the second set.**
+The second set has 3 times more pieces than the 500-piece one.
+$500 \times 3 = 1,500$ pieces.
+
+**Step 3: Calculate the number of pieces in the third set.**
+The third set has $1/4$ the number of pieces of the first set (500 pieces).
+$500 \times \frac{1}{4} = 500 \div 4 = 125$ pieces.
+
+**Step 4: Add all the pieces together.**
+Total pieces = (First set) + (Second set) + (Third set)
+Total pieces = $500 + 1,500 + 125$
+Total pieces = $2,000 + 125 = 2,125$
+
+Answer: 2125

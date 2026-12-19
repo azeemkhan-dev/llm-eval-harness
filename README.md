@@ -12,6 +12,36 @@ An evaluation harness for LLM math reasoning on [GSM8K](https://github.com/opena
 - An LLM judge, checked against a deterministic numeric grader with Cohen's kappa.
 - A `--fail-under` gate so the harness can run in CI.
 
+## Data
+
+The GSM8K test split (1,319 problems, MIT licence, from
+[openai/grade-school-math](https://github.com/openai/grade-school-math)) is not stored in
+this repository. Download it with:
+
+```bash
+evalh fetch-data    # pinned to upstream commit b0bb162, checked against its SHA-256
+```
+
+The 200 problems used for the runs are listed in
+[`evalsets/gsm8k_test_200_seed2026.json`](evalsets/gsm8k_test_200_seed2026.json), drawn
+with `evalh sample --n 200 --seed 2026`. The file also stores the dataset's SHA-256, and
+the harness refuses to run it against a different file.
+
+## Grading
+
+Answers are pulled out of the model's text in a fixed order: an `Answer:` line, then
+`\boxed{}`, then `####`, then the last number in the text. Every result records which
+rule was used, so the share of last-number guesses shows up in the report. Values are
+compared exactly as fractions (`18.00` equals `18`, and there is no float rounding). LaTeX
+money (`$\$18$`), thousands separators and Unicode minus signs are handled. A response
+that hit the token limit only counts if it had already given an explicit answer.
+
+Try it on any text:
+
+```bash
+evalh grade 'Total = $2,000 + 125 = 2,125$. Answer: 2125' --reference 2125
+```
+
 ## Development
 
 ```bash

@@ -6,8 +6,21 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
+from fractions import Fraction
+from pathlib import Path
 
 from evalharness import __version__
+from evalharness.dataset import (
+    DEFAULT_DATA_PATH,
+    GSM8K_TEST_SHA256,
+    DatasetError,
+    fetch_gsm8k,
+    load_gsm8k,
+    make_evalset,
+    save_evalset,
+)
+from evalharness.extraction import parse_number
+from evalharness.grader import grade_text
 from evalharness.providers import GenerationConfig, ProviderError, make_provider
 
 
@@ -27,6 +40,19 @@ def build_parser() -> argparse.ArgumentParser:
     thinking = ask.add_mutually_exclusive_group()
     thinking.add_argument("--thinking-budget", type=int, default=None)
     thinking.add_argument("--thinking-level", default=None)
+
+    fetch = sub.add_parser("fetch-data", help="download the GSM8K test split and check its hash")
+    fetch.add_argument("--dest", type=Path, default=DEFAULT_DATA_PATH)
+
+    sample = sub.add_parser("sample", help="draw a fixed-seed evaluation set of item indices")
+    sample.add_argument("--n", type=int, default=200)
+    sample.add_argument("--seed", type=int, required=True)
+    sample.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH)
+    sample.add_argument("--out", type=Path, default=None, help="default: evalsets/<name>.json")
+
+    grade = sub.add_parser("grade", help="extract the answer from a response and grade it")
+    grade.add_argument("text", help="the model's response")
+    grade.add_argument("--reference", required=True, help="the correct answer, e.g. 18")
     return parser
 
 
@@ -52,13 +78,43 @@ def _ask(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fetch(args: argparse.Namespace) -> int:
+    if fetch_gsm8k(args.dest):
+        print(f"downloaded {args.dest} (sha256 ok)")
+    else:
+        print(f"{args.dest} is already present (sha256 ok)")
+    return 0
+
+
+def _sample(args: argparse.Namespace) -> int:
+    dataset = load_gsm8k(args.data, expected_sha256=GSM8K_TEST_SHA256)
+    evalset = make_evalset(dataset, args.n, args.seed)
+    out = args.out or Path("evalsets") / f"{evalset.name}.json"
+    save_evalset(evalset, out)
+    print(f"wrote {out}: {len(evalset.indices)} of {len(dataset)} items, seed {args.seed}")
+    return 0
+
+
+def _grade(args: argparse.Namespace) -> int:
+    reference: Fraction = parse_number(args.reference)
+    result = grade_text(args.text, reference)
+    extracted = "-" if result.extracted is None else str(result.extracted)
+    print(f"{result.reason}: extracted={extracted} via {result.method}, reference={reference}")
+    return 0 if result.correct else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command == "ask":
-        return _ask(args)
-    parser.print_help()
-    return 0
+    commands = {"ask": _ask, "fetch-data": _fetch, "sample": _sample, "grade": _grade}
+    if args.command not in commands:
+        parser.print_help()
+        return 0
+    try:
+        return commands[args.command](args)
+    except DatasetError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
