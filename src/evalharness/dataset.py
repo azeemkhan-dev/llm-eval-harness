@@ -1,9 +1,9 @@
 """GSM8K loading, a hash-checked download, and fixed-seed evaluation subsets.
 
-The dataset file itself is not committed (it lives under the gitignored ``data/``).
-What is committed is the *evaluation set*: the list of item indices that a run uses,
-together with the SHA-256 of the dataset file those indices refer to. Loading refuses
-a file whose hash does not match, so a result can always be traced to exact inputs.
+The dataset file is gitignored (it lives under ``data/``). The repo keeps the
+evaluation set instead: the item indices a run uses and the SHA-256 of the file they
+come from. Loading refuses a file whose hash does not match, so every run uses the
+same file.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from typing import IO, Any
 from evalharness.extraction import parse_number
 
 # openai/grade-school-math, MIT licence. Pinned to the last commit that changed the
-# test split, so the URL and the hash below can never drift apart.
+# test split, so the URL and the hash below always match.
 GSM8K_COMMIT = "b0bb162abedc65e1fdd8e93ed090fd7598ee68bc"
 GSM8K_TEST_URL = (
     "https://raw.githubusercontent.com/openai/grade-school-math/"
