@@ -83,7 +83,20 @@ def test_comma_list_is_not_one_number() -> None:
 def test_subtraction_is_not_read_as_negative() -> None:
     # "16-3-4=9": the "-3" is a minus sign between numbers, not a negative number.
     assert extract_answer("16-3-4").value == 4
-    assert extract_answer("Answer: 16-3-4=9").value == 16
+    assert extract_answer("Answer: 16-3-4=9").value == 9
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("Answer: 500 + 1,500 + 125 = 2,125", 2125),
+        ("Answer: 9 \\times 2 = \\$18", 18),
+        ("Answer: 2125 (500 + 1500 + 125 = 2125)", 2125),
+        ("$\\boxed{9 \\times 2 = 18}$", 18),
+    ],
+)
+def test_equation_on_answer_line_uses_result(text: str, value: int) -> None:
+    assert extract_answer(text).value == value
 
 
 def test_no_number_found() -> None:

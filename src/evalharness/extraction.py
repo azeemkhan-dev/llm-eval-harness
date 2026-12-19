@@ -91,6 +91,18 @@ def first_number(segment: str) -> tuple[Fraction, str] | None:
     return value, raw
 
 
+def stated_number(segment: str) -> tuple[Fraction, str] | None:
+    """The number an answer segment states: after the last ``=`` if it has one.
+
+    ``Answer: 500 + 1,500 + 125 = 2,125`` states 2,125, not 500. Without an ``=`` the
+    first number wins, so ``Answer: 18 eggs, which is $36`` states 18.
+    """
+    _, sep, tail = segment.rpartition("=")
+    if sep and (hit := first_number(tail)):
+        return hit
+    return first_number(segment)
+
+
 def extract_answer(text: str) -> Extraction:
     """Find the final answer, trying explicit markers before guessing.
 
@@ -101,11 +113,11 @@ def extract_answer(text: str) -> Extraction:
 
     for m in reversed(list(_ANSWER_RE.finditer(clean))):
         line = clean[m.end() :].split("\n", 1)[0]
-        if hit := first_number(line):
+        if hit := stated_number(line):
             return Extraction(hit[0], "answer_line", hit[1])
 
     for m in reversed(list(_BOXED_RE.finditer(clean))):
-        if hit := first_number(m.group(1)):
+        if hit := stated_number(m.group(1)):
             return Extraction(hit[0], "boxed", hit[1])
 
     for m in reversed(list(_HASHES_RE.finditer(clean))):
