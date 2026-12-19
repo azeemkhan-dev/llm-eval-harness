@@ -53,7 +53,7 @@ def test_real_direct_response_negative_bare_number() -> None:
         # negatives, including the Unicode minus sign
         ("The average is \u221210 degrees.", -10, "last_number"),
         ("Answer: -3", -3, "answer_line"),
-        # the first number after the marker, not the last on the line
+        # with no "=" on the answer line, the first number after the marker wins
         ("Answer: 18 eggs, which is $36", 18, "answer_line"),
         # the last answer line wins when the model corrects itself
         ("Answer: 12\nWait, I forgot the tax.\nAnswer: 15", 15, "answer_line"),

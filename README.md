@@ -29,12 +29,15 @@ the harness refuses to run it against a different file.
 
 ## Grading
 
-Answers are pulled out of the model's text in a fixed order: an `Answer:` line, then
-`\boxed{}`, then `####`, then the last number in the text. Every result records which
-rule was used, so the share of last-number guesses shows up in the report. Values are
-compared exactly as fractions (`18.00` equals `18`, and there is no float rounding). LaTeX
-money (`$\$18$`), thousands separators and Unicode minus signs are handled. A response
-that hit the token limit only counts if it had already given an explicit answer.
+The grader looks for the model's answer in this order: an `Answer:` line, then
+`\boxed{}`, then `####`, then the last number in the text. If the answer line holds an
+equation, the number after the last `=` counts. Each result records which rule found the
+answer, so the report will show how many answers came from the last-number guess.
+
+Values are compared exactly as fractions, so `18.00` equals `18` and there's no float
+rounding. LaTeX money (`$\$18$`), thousands separators and Unicode minus signs all work.
+A response cut off at the token limit only counts if it had already given an explicit
+answer.
 
 Try it on any text:
 
