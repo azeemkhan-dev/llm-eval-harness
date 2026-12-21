@@ -65,6 +65,31 @@ with exit code 3 and leaves the rest for next time.
 Results go to `runs/<evalset>/<condition>/results.jsonl`, one line per question, next to a
 `meta.json` with the prompt, settings and model.
 
+## Statistics
+
+Both prompts answer the same 200 questions, so the comparison is paired. The statistics
+live in `evalharness/stats.py` and use only the standard library:
+
+- Wilson and exact Clopper-Pearson intervals for accuracy. I left out the normal
+  approximation because it comes out too narrow at a few hundred questions.
+- McNemar's exact test. Only the questions where the two prompts disagree count, and if
+  the prompts are equally good, each of those is a coin flip.
+- A paired bootstrap interval for the accuracy difference. It can resample whole
+  clusters, so the rewritten variants of one question don't count as independent
+  evidence.
+- Cohen's kappa, for checking the LLM judge against the numeric grader.
+- A power check: before spending API quota, see what difference the run can detect.
+
+```bash
+evalh power --n 200 --discordant 0.15
+# n=200, discordant rate 15%, alpha=0.05, power=80%: minimum detectable difference 7.9 percentage points
+```
+
+The discordant rate (the share of questions where the two prompts disagree) is a guess
+until a pilot run measures it. With 200 questions and a discordant rate of 10–15%, a gap
+smaller than about 6–8 points will often come out as not significant. The report will
+say that instead of naming a winner.
+
 ## Development
 
 ```bash

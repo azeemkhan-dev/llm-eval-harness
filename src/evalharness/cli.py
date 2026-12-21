@@ -28,6 +28,7 @@ from evalharness.grader import grade_text
 from evalharness.prompts import CONDITIONS, PROMPTS_VERSION, get_condition
 from evalharness.providers import GenerationConfig, ProviderError, make_provider
 from evalharness.runner import ItemResult, RetryPolicy, run_condition
+from evalharness.stats import minimum_detectable_effect
 
 DEFAULT_CACHE_PATH = Path("runs/cache/completions.jsonl")
 EXIT_STOPPED = 3  # the run stopped early on repeated rate-limit errors; rerun to resume
@@ -74,6 +75,19 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--max-attempts", type=int, default=5)
     run.add_argument("--cache", type=Path, default=DEFAULT_CACHE_PATH)
     run.add_argument("--out", type=Path, default=None, help="default: runs/<evalset>/<condition>")
+
+    power = sub.add_parser(
+        "power", help="smallest accuracy difference a paired run of N items can detect"
+    )
+    power.add_argument("--n", type=int, required=True, help="number of paired items")
+    power.add_argument(
+        "--discordant",
+        type=float,
+        required=True,
+        help="expected share of items the two conditions disagree on, e.g. 0.15",
+    )
+    power.add_argument("--alpha", type=float, default=0.05)
+    power.add_argument("--power", type=float, default=0.8, dest="target_power")
     return parser
 
 
@@ -198,6 +212,19 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _power(args: argparse.Namespace) -> int:
+    mde = minimum_detectable_effect(args.n, args.discordant, args.alpha, args.target_power)
+    setting = (
+        f"n={args.n}, discordant rate {args.discordant:.0%}, "
+        f"alpha={args.alpha}, power={args.target_power:.0%}"
+    )
+    if mde is None:
+        print(f"{setting}: no difference is detectable at this discordant rate")
+        return 1
+    print(f"{setting}: minimum detectable difference {mde * 100:.1f} percentage points")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -207,6 +234,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "sample": _sample,
         "grade": _grade,
         "run": _run,
+        "power": _power,
     }
     if args.command not in commands:
         parser.print_help()
