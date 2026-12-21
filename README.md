@@ -45,6 +45,26 @@ Try it on any text:
 evalh grade 'Total = $2,000 + 125 = 2,125$. Answer: 2125' --reference 2125
 ```
 
+## Running an evaluation
+
+```bash
+evalh run --evalset evalsets/gsm8k_test_200_seed2026.json --condition step_by_step --rpm 10
+```
+
+There are two prompt conditions, `direct` and `step_by_step`. Both ask the model to end
+with an `Answer: <number>` line (the direct one asks for nothing else), so the grader finds
+answers the same way in both. Each condition fixes its own settings, and thinking is set
+to the same level (`minimal`) in both, so the prompt is the only difference.
+
+Every answer is saved to `runs/cache/completions.jsonl` as soon as it arrives. If a run
+stops partway, through a crash, Ctrl-C or the free tier's daily quota, running the same
+command again only sends the questions that are still missing. Rate-limit and server
+errors are retried with backoff. If several questions in a row still fail, the run stops
+with exit code 3 and leaves the rest for next time.
+
+Results go to `runs/<evalset>/<condition>/results.jsonl`, one line per question, next to a
+`meta.json` with the prompt, settings and model.
+
 ## Development
 
 ```bash

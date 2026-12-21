@@ -4,24 +4,33 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import sys
 from collections.abc import Sequence
 from fractions import Fraction
 from pathlib import Path
 
 from evalharness import __version__
+from evalharness.cache import CompletionCache
 from evalharness.dataset import (
     DEFAULT_DATA_PATH,
     GSM8K_TEST_SHA256,
     DatasetError,
     fetch_gsm8k,
+    load_evalset,
     load_gsm8k,
     make_evalset,
     save_evalset,
+    select,
 )
 from evalharness.extraction import parse_number
 from evalharness.grader import grade_text
+from evalharness.prompts import CONDITIONS, PROMPTS_VERSION, get_condition
 from evalharness.providers import GenerationConfig, ProviderError, make_provider
+from evalharness.runner import ItemResult, RetryPolicy, run_condition
+
+DEFAULT_CACHE_PATH = Path("runs/cache/completions.jsonl")
+EXIT_STOPPED = 3  # the run stopped early on repeated rate-limit errors; rerun to resume
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -53,6 +62,18 @@ def build_parser() -> argparse.ArgumentParser:
     grade = sub.add_parser("grade", help="extract the answer from a response and grade it")
     grade.add_argument("text", help="the model's response")
     grade.add_argument("--reference", required=True, help="the correct answer, e.g. 18")
+
+    run = sub.add_parser("run", help="run one prompt condition over an evaluation set")
+    run.add_argument("--evalset", type=Path, required=True)
+    run.add_argument("--condition", required=True, choices=sorted(CONDITIONS))
+    run.add_argument("--provider", default="gemini", help="e.g. gemini, gemini:<model>, fake")
+    run.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH)
+    run.add_argument("--limit", type=int, default=None, help="only the first N items")
+    run.add_argument("--concurrency", type=int, default=4)
+    run.add_argument("--rpm", type=float, default=0, help="max requests per minute (0 = no cap)")
+    run.add_argument("--max-attempts", type=int, default=5)
+    run.add_argument("--cache", type=Path, default=DEFAULT_CACHE_PATH)
+    run.add_argument("--out", type=Path, default=None, help="default: runs/<evalset>/<condition>")
     return parser
 
 
@@ -103,10 +124,90 @@ def _grade(args: argparse.Namespace) -> int:
     return 0 if result.correct else 1
 
 
+def _print_progress(result: ItemResult) -> None:
+    if result.status == "ok" and result.grade is not None:
+        mark = "cached" if result.cached else f"{result.attempts} call(s)"
+        print(f"{result.item.id} {result.grade.reason} ({mark})", file=sys.stderr)
+    elif result.status == "error":
+        print(f"{result.item.id} error: {result.error}", file=sys.stderr)
+
+
+def _run(args: argparse.Namespace) -> int:
+    condition = get_condition(args.condition)
+    evalset = load_evalset(args.evalset)
+    items = select(load_gsm8k(args.data), evalset)
+    if args.limit is not None:
+        items = items[: args.limit]
+    provider = make_provider(args.provider)
+    out_dir = args.out or Path("runs") / evalset.name / condition.name
+    with CompletionCache(args.cache) as cache:
+        if cache.skipped_lines:
+            print(f"cache: skipped {cache.skipped_lines} unreadable line(s)", file=sys.stderr)
+        summary = asyncio.run(
+            run_condition(
+                items,
+                condition,
+                provider,
+                cache=cache,
+                concurrency=args.concurrency,
+                retry=RetryPolicy(max_attempts=args.max_attempts),
+                min_interval_s=60 / args.rpm if args.rpm > 0 else 0.0,
+                on_result=_print_progress,
+            )
+        )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / "results.jsonl").open("w", encoding="utf-8", newline="\n") as fh:
+        for result in summary.results:
+            fh.write(json.dumps(result.to_json(), ensure_ascii=False) + "\n")
+    ok, errors, skipped = (summary.count(s) for s in ("ok", "error", "skipped"))
+    meta = {
+        "evalset": evalset.name,
+        "dataset_sha256": evalset.dataset_sha256,
+        "condition": condition.name,
+        "prompts_version": PROMPTS_VERSION,
+        "template": condition.template,
+        "system": condition.system,
+        "config": {
+            "temperature": condition.config.temperature,
+            "max_output_tokens": condition.config.max_output_tokens,
+            "thinking_budget": condition.config.thinking_budget,
+            "thinking_level": condition.config.thinking_level,
+            "seed": condition.config.seed,
+        },
+        "model": provider.model,
+        "items": len(items),
+        "ok": ok,
+        "errors": errors,
+        "skipped": skipped,
+        "correct": summary.correct,
+        "cache_hits": summary.cache_hits,
+        "calls": summary.calls,
+        "stopped_early": summary.stopped_early,
+    }
+    (out_dir / "meta.json").write_text(
+        json.dumps(meta, indent=1) + "\n", encoding="utf-8", newline="\n"
+    )
+    print(
+        f"{condition.name} on {provider.model}: {summary.correct}/{ok} correct "
+        f"({errors} errors, {skipped} skipped, {summary.cache_hits} from cache, "
+        f"{summary.calls} calls) -> {out_dir}"
+    )
+    if summary.stopped_early:
+        print("stopped early after repeated rate-limit errors; rerun to resume", file=sys.stderr)
+        return EXIT_STOPPED
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    commands = {"ask": _ask, "fetch-data": _fetch, "sample": _sample, "grade": _grade}
+    commands = {
+        "ask": _ask,
+        "fetch-data": _fetch,
+        "sample": _sample,
+        "grade": _grade,
+        "run": _run,
+    }
     if args.command not in commands:
         parser.print_help()
         return 0
