@@ -9,7 +9,7 @@ An evaluation harness for LLM math reasoning on [GSM8K](https://github.com/opena
 - Compare a direct prompt with a step-by-step prompt on 200 GSM8K test questions (fixed seed).
 - Paired significance tests (McNemar's exact test, paired bootstrap), written with the standard library.
 - Number-swap and irrelevant-sentence variants, to re-test the GSM-Symbolic finding on a current model.
-- An LLM judge, checked against a deterministic numeric grader with Cohen's kappa.
+- An LLM judge that also labels each mistake, checked against code with Cohen's kappa.
 - A `--fail-under` gate so the harness can run in CI.
 
 ## Data
@@ -118,6 +118,40 @@ evalh compare <baseline> <new> --fail-on-regression   # fails if <new> is signif
 The missing-answer rule stops a run that quit halfway from passing on a good partial
 score. `--fail-on-regression` uses the McNemar test, so a small drop that could be chance
 won't fail the build.
+
+## The LLM judge
+
+```bash
+evalh judge runs/gsm8k_test_200_seed2026/step_by_step --rpm 10
+```
+
+The judge is a second model call per answer. It gets the question, the reference answer and
+the response, and says whether the final answer is right. If it's wrong, the judge names the
+type of mistake:
+
+- `logic`: a wrong step, such as misreading the problem or choosing the wrong operation
+- `arithmetic`: the right step with a wrong calculation
+- `unclear`: only a final answer, so the type can't be told
+
+The judge isn't told what the harness decided, so code can check both parts of its reply.
+Its verdict is compared with the numeric grader. Its error type is compared with an equation
+checker that recomputes the sums in the response: one wrong sum means `arithmetic`, and if
+they all hold, the mistake is `logic`. The report gives Cohen's kappa for both. That measures
+agreement with code; no person has labelled the answers.
+
+The checker skips anything it can't read clearly, such as algebra or mixed units, so it
+misses some errors. `python scripts/check_arithmetic.py` tests it on GSM8K's 1,319 worked
+solutions. It flags 3 of the 4,363 equations it can read. Two are mistakes in the dataset,
+such as `32 - 20 = 300`, and the third is loosely written. When I changed one result in each
+of 1,245 solutions, the checker noticed 94.4% of the changes. I tuned it on these same
+solutions, so that figure is probably optimistic for a model's writing. On 20 step-by-step
+answers from gemini-3.5-flash-lite, all correct, it read 55 of the 57 lines with a
+calculation and flagged nothing. The other two lines subtracted clock times.
+
+By default the judge is the same model that wrote the answers, and the report says so. Use
+`--provider gemini:<model>` to pick another one. Replies are cached like any other call, so
+an interrupted review picks up where it stopped. The output goes to `judge.jsonl` and
+`judge_meta.json` in the run folder.
 
 ## Development
 

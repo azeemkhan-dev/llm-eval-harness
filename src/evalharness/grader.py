@@ -1,6 +1,6 @@
 """The deterministic numeric grader: is the extracted answer equal to the reference?
 
-This is the ground truth the LLM judge (a later step) is checked against. Values are
+The LLM judge (`evalharness.judge`) is checked against this grader. Values are
 compared exactly as fractions, so ``18.00`` matches ``18`` and nothing is lost to
 float rounding.
 """

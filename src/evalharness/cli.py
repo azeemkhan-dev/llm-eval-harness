@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import json
 import sys
 from collections.abc import Sequence
@@ -25,6 +26,14 @@ from evalharness.dataset import (
 )
 from evalharness.extraction import parse_number
 from evalharness.grader import grade_text
+from evalharness.judge import (
+    JUDGE_CONFIG,
+    JUDGE_PROMPT_VERSION,
+    JUDGE_TEMPLATE,
+    Judgement,
+    judge_document,
+    judge_run,
+)
 from evalharness.prompts import CONDITIONS, PROMPTS_VERSION, get_condition
 from evalharness.providers import GenerationConfig, ProviderError, make_provider
 from evalharness.report import (
@@ -115,6 +124,18 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=f"exit {EXIT_GATE} if B is significantly less accurate than A",
     )
+
+    judge = sub.add_parser(
+        "judge", help="have a model review a run's answers, and check it against the grader"
+    )
+    judge.add_argument("run_dir", type=Path, help="a folder written by `evalh run`")
+    judge.add_argument("--provider", default="gemini", help="e.g. gemini, gemini:<model>, fake")
+    judge.add_argument("--concurrency", type=int, default=4)
+    judge.add_argument("--rpm", type=float, default=0, help="max requests per minute (0 = no cap)")
+    judge.add_argument("--max-attempts", type=int, default=5)
+    judge.add_argument("--cache", type=Path, default=DEFAULT_CACHE_PATH)
+    judge.add_argument("--md", type=Path, default=None, help="write Markdown here")
+    judge.add_argument("--html", type=Path, default=None, help="write HTML here")
 
     power = sub.add_parser(
         "power", help="smallest accuracy difference a paired run of N items can detect"
@@ -293,6 +314,48 @@ def _compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_judgement(result: Judgement) -> None:
+    detail = result.error if result.status != "ok" else result.verdict or "unreadable reply"
+    print(f"{result.id} {result.status}: {detail}", file=sys.stderr)
+
+
+def _judge(args: argparse.Namespace) -> int:
+    run = load_run(args.run_dir)
+    provider = make_provider(args.provider)
+    with CompletionCache(args.cache) as cache:
+        summary = asyncio.run(
+            judge_run(
+                run,
+                provider,
+                cache=cache,
+                concurrency=args.concurrency,
+                retry=RetryPolicy(max_attempts=args.max_attempts),
+                min_interval_s=60 / args.rpm if args.rpm > 0 else 0.0,
+                on_judgement=_print_judgement,
+            )
+        )
+    with (args.run_dir / "judge.jsonl").open("w", encoding="utf-8", newline="\n") as fh:
+        for judgement in summary.judgements:
+            fh.write(json.dumps(judgement.to_json(), ensure_ascii=False) + "\n")
+    meta = {
+        "judge_model": provider.model,
+        "judged_model": run.model,
+        "prompt_version": JUDGE_PROMPT_VERSION,
+        "template": JUDGE_TEMPLATE,
+        "config": dataclasses.asdict(JUDGE_CONFIG),
+        "calls": summary.calls,
+        "stopped_early": summary.stopped_early,
+    }
+    (args.run_dir / "judge_meta.json").write_text(
+        json.dumps(meta, indent=1) + "\n", encoding="utf-8", newline="\n"
+    )
+    _write_document(judge_document(run, summary, provider.model), args.md, args.html)
+    if summary.stopped_early:
+        print("stopped early after repeated rate-limit errors; rerun to resume", file=sys.stderr)
+        return EXIT_STOPPED
+    return 0
+
+
 def _power(args: argparse.Namespace) -> int:
     mde = minimum_detectable_effect(args.n, args.discordant, args.alpha, args.target_power)
     setting = (
@@ -317,6 +380,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "run": _run,
         "report": _report,
         "compare": _compare,
+        "judge": _judge,
         "power": _power,
     }
     if args.command not in commands:
