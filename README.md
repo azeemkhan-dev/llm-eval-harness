@@ -87,8 +87,37 @@ evalh power --n 200 --discordant 0.15
 
 The discordant rate (the share of questions where the two prompts disagree) is a guess
 until a pilot run measures it. With 200 questions and a discordant rate of 10–15%, a gap
-smaller than about 6–8 points will often come out as not significant. The report will
-say that instead of naming a winner.
+smaller than about 6–8 points will often come out as not significant. `evalh compare`
+says so when that happens, and doesn't name a winner.
+
+## Reports and the CI gate
+
+```bash
+evalh report runs/gsm8k_test_200_seed2026/step_by_step --html report.html
+evalh compare runs/gsm8k_test_200_seed2026/direct runs/gsm8k_test_200_seed2026/step_by_step
+```
+
+`report` summarises one run: accuracy with Wilson and Clopper-Pearson intervals, how each
+answer was graded and found, mean tokens and latency, and the items it got wrong.
+`compare` pairs two runs question by question and reports the 2×2 table, McNemar's exact
+p-value and a bootstrap interval for the difference. If p isn't below 0.05, the report
+says there's no significant difference and doesn't pick a winner. Both commands print
+Markdown. Use `--md` to save it to a file, or `--html` for a single page with no external
+files.
+
+Accuracy counts only the questions that got an answer. Errors and skipped questions are
+listed separately.
+
+Two flags turn the commands into CI checks. Both exit with code 4 when the check fails:
+
+```bash
+evalh report  <run> --fail-under 85          # fails below 85% accuracy, or if any question has no answer
+evalh compare <baseline> <new> --fail-on-regression   # fails if <new> is significantly worse
+```
+
+The missing-answer rule stops a run that quit halfway from passing on a good partial
+score. `--fail-on-regression` uses the McNemar test, so a small drop that could be chance
+won't fail the build.
 
 ## Development
 

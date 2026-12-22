@@ -27,11 +27,24 @@ from evalharness.extraction import parse_number
 from evalharness.grader import grade_text
 from evalharness.prompts import CONDITIONS, PROMPTS_VERSION, get_condition
 from evalharness.providers import GenerationConfig, ProviderError, make_provider
+from evalharness.report import (
+    Document,
+    ReportError,
+    check_gate,
+    compare_runs,
+    comparison_document,
+    load_run,
+    run_document,
+    summarize,
+    to_html,
+    to_markdown,
+)
 from evalharness.runner import ItemResult, RetryPolicy, run_condition
 from evalharness.stats import minimum_detectable_effect
 
 DEFAULT_CACHE_PATH = Path("runs/cache/completions.jsonl")
 EXIT_STOPPED = 3  # the run stopped early on repeated rate-limit errors; rerun to resume
+EXIT_GATE = 4  # a --fail-under or --fail-on-regression check failed
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -75,6 +88,33 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--max-attempts", type=int, default=5)
     run.add_argument("--cache", type=Path, default=DEFAULT_CACHE_PATH)
     run.add_argument("--out", type=Path, default=None, help="default: runs/<evalset>/<condition>")
+
+    report = sub.add_parser("report", help="summarise one run as Markdown and/or HTML")
+    report.add_argument("run_dir", type=Path, help="a folder written by `evalh run`")
+    report.add_argument("--md", type=Path, default=None, help="write Markdown here")
+    report.add_argument("--html", type=Path, default=None, help="write HTML here")
+    report.add_argument("--max-failures", type=int, default=20, help="wrong items to list")
+    report.add_argument(
+        "--fail-under",
+        type=float,
+        default=None,
+        metavar="PCT",
+        help=f"exit {EXIT_GATE} unless the run is complete and accuracy is at least PCT%%",
+    )
+
+    compare = sub.add_parser("compare", help="compare two runs on the same items")
+    compare.add_argument("run_a", type=Path, help="baseline run folder")
+    compare.add_argument("run_b", type=Path, help="run folder to compare with the baseline")
+    compare.add_argument("--md", type=Path, default=None, help="write Markdown here")
+    compare.add_argument("--html", type=Path, default=None, help="write HTML here")
+    compare.add_argument("--alpha", type=float, default=0.05)
+    compare.add_argument("--resamples", type=int, default=10_000)
+    compare.add_argument("--seed", type=int, default=0, help="bootstrap seed")
+    compare.add_argument(
+        "--fail-on-regression",
+        action="store_true",
+        help=f"exit {EXIT_GATE} if B is significantly less accurate than A",
+    )
 
     power = sub.add_parser(
         "power", help="smallest accuracy difference a paired run of N items can detect"
@@ -212,6 +252,47 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _write_document(doc: Document, md_path: Path | None, html_path: Path | None) -> None:
+    """Write the requested files; with neither, print the Markdown."""
+    if md_path is None and html_path is None:
+        print(to_markdown(doc))
+        return
+    for path, text in ((md_path, to_markdown(doc)), (html_path, to_html(doc))):
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+            print(f"wrote {path}", file=sys.stderr)
+
+
+def _report(args: argparse.Namespace) -> int:
+    run = load_run(args.run_dir)
+    _write_document(run_document(run, max_failures=args.max_failures), args.md, args.html)
+    if args.fail_under is None:
+        return 0
+    gate = check_gate(summarize(run), args.fail_under)
+    print(gate.message, file=sys.stderr)
+    return 0 if gate.passed else EXIT_GATE
+
+
+def _compare(args: argparse.Namespace) -> int:
+    comparison = compare_runs(
+        load_run(args.run_a),
+        load_run(args.run_b),
+        alpha=args.alpha,
+        resamples=args.resamples,
+        seed=args.seed,
+    )
+    _write_document(comparison_document(comparison), args.md, args.html)
+    if args.fail_on_regression and comparison.regression:
+        print(
+            f"gate failed: {comparison.b.condition} is significantly less accurate "
+            f"(p = {comparison.mcnemar.p_value:.4f})",
+            file=sys.stderr,
+        )
+        return EXIT_GATE
+    return 0
+
+
 def _power(args: argparse.Namespace) -> int:
     mde = minimum_detectable_effect(args.n, args.discordant, args.alpha, args.target_power)
     setting = (
@@ -234,6 +315,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "sample": _sample,
         "grade": _grade,
         "run": _run,
+        "report": _report,
+        "compare": _compare,
         "power": _power,
     }
     if args.command not in commands:
@@ -241,7 +324,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     try:
         return commands[args.command](args)
-    except DatasetError as exc:
+    except (DatasetError, ReportError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
