@@ -2,7 +2,45 @@
 
 An evaluation harness for LLM math reasoning on [GSM8K](https://github.com/openai/grade-school-math).
 
-**Status: work in progress.** I'm building this step by step; this README will hold the measured results once the runs are done.
+**Status: work in progress.** The six runs and the five planned comparisons are done. The LLM judge hasn't reviewed the answers yet.
+
+## Results
+
+I ran `gemini-3.5-flash-lite` on 23 December 2026, following the [test plan](#test-plan)
+below. All 1,010 answers came back, and none were dropped.
+
+| | Questions | First | Second | Difference, points (95% interval) | p | Holm p |
+|---|---|---|---|---|---|---|
+| 1. Direct, then step by step | 200 | 70.5% | 96.5% | +26.0 (+20.0 to +32.5) | <0.0001 | <0.0001 |
+| 2. Original, then new numbers, direct | 105 | 69.5% | 67.6% | -1.9 (-10.5 to +5.7) | 0.81 | 1.00 |
+| 3. Original, then new numbers, step by step | 105 | 96.2% | 95.2% | -1.0 (-2.9 to 0.0) | 1.00 | 1.00 |
+| 4. Original, then irrelevant sentence, direct | 200 | 70.5% | 67.5% | -3.0 (-8.5 to +2.5) | 0.36 | 1.00 |
+| 5. Original, then irrelevant sentence, step by step | 200 | 96.5% | 95.5% | -1.0 (-2.5 to 0.0) | 0.50 | 1.00 |
+
+Asking for the working made a big difference. Step by step got 53 questions right that the
+direct prompt got wrong, and lost 1. It also wrote about 12 times as much: 258 output tokens
+per answer on average, against 21.
+
+The model scored slightly lower on all four rewritten comparisons, but none of the drops is
+significant. That doesn't show the rewrites have no effect. With 105 pairs, the new-numbers
+test could miss a drop of several points, and it can't rule out that the model saw GSM8K in
+training.
+
+### What I noticed afterwards
+
+This part wasn't in the test plan, so treat it as a lead to follow up.
+
+The direct prompt asks for the answer only, but the model sometimes showed its working
+anyway: 19 times on the 200 original questions and 33 times with the irrelevant sentence.
+Those longer answers were usually right (14 of 19 and 30 of 33), so they may be hiding part
+of the drop in comparison 4. On the 155 questions where it gave only the answer both times,
+it got 111 right on the originals and 100 with the extra sentence (p = 0.013, not corrected
+for multiple tests). I picked those questions by looking at the answers, so a new run would
+have to confirm it.
+
+Six direct answers hit the 256-token limit before reaching an answer, three on the original
+questions and three with the irrelevant sentence. They count as wrong. They are also the
+only answers where the grader had to fall back on the last number in the text.
 
 ## Plan
 
