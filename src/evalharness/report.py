@@ -55,6 +55,16 @@ class Run:
     def model(self) -> str:
         return str(self.meta.get("model", "?"))
 
+    @property
+    def variant(self) -> str:
+        return str(self.meta.get("variant") or "original")
+
+    @property
+    def base_evalset(self) -> str | None:
+        """The evaluation set the questions come from, before any rewriting."""
+        base = self.meta.get("base_evalset") or self.meta.get("evalset")
+        return None if base is None else str(base)
+
 
 def load_run(run_dir: Path) -> Run:
     """Read ``meta.json`` and ``results.jsonl`` from a directory written by ``evalh run``."""
@@ -187,24 +197,45 @@ def compare_runs(
 ) -> Comparison:
     """Compare B with A on the items both runs answered.
 
-    The runs must come from the same evaluation set. The bootstrap resamples by source
-    question (the GSM8K index), so variants of one question stay together.
+    The runs must come from the same evaluation set. A run on rewritten questions can be
+    compared with a run on the originals: each rewritten question is paired with its own
+    original, and originals without a rewritten version are left out. The bootstrap
+    resamples by source question (the GSM8K index).
     """
     if not 0 < alpha < 1:
         raise ValueError(f"alpha must be between 0 and 1, got {alpha}")
-    for key in ("evalset", "dataset_sha256"):
-        if a.meta.get(key) != b.meta.get(key):
+    for key, value_a, value_b in (
+        ("evalset", a.base_evalset, b.base_evalset),
+        ("dataset_sha256", a.meta.get("dataset_sha256"), b.meta.get("dataset_sha256")),
+    ):
+        if value_a != value_b:
             raise ReportError(
-                f"runs differ in {key}: {a.meta.get(key)!r} vs {b.meta.get(key)!r}; "
+                f"runs differ in {key}: {value_a!r} vs {value_b!r}; "
                 "only runs on the same evaluation set can be paired"
             )
     warnings = []
     if a.model != b.model:
         warnings.append(f"The runs used different models ({a.model} and {b.model}).")
 
-    ok_a = {r["id"]: r for r in a.records if r.get("status") == "ok"}
-    ok_b = {r["id"]: r for r in b.records if r.get("status") == "ok"}
-    all_ids = {r["id"] for r in a.records} | {r["id"] for r in b.records}
+    # Rewritten questions have their own ids, so those pair up by GSM8K index instead.
+    key = "id" if a.variant == b.variant else "index"
+    in_a, in_b = ({r[key] for r in run.records} for run in (a, b))
+    all_ids = in_a | in_b
+    if a.variant != b.variant:
+        if a.condition != b.condition:
+            warnings.append(
+                f"The prompts differ too ({a.condition} and {b.condition}), so a gap can't be "
+                "put down to the questions alone."
+            )
+        all_ids = in_a & in_b
+        unmatched = len(in_a ^ in_b)
+        if unmatched:
+            warnings.append(
+                f"{unmatched} question(s) are only in one of the two sets and are left out. "
+                "Both accuracies cover the questions the sets share."
+            )
+    ok_a = {r[key]: r for r in a.records if r.get("status") == "ok"}
+    ok_b = {r[key]: r for r in b.records if r.get("status") == "ok"}
     ids = sorted(ok_a.keys() & ok_b.keys())
     if not ids:
         raise ReportError("the two runs have no answered items in common")
@@ -277,6 +308,7 @@ def _setup_table(run: Run) -> Table:
     config = run.meta.get("config", {})
     rows = [
         ["Evaluation set", str(run.meta.get("evalset", "?"))],
+        ["Questions", run.variant],
         ["Condition", run.condition],
         ["Model", run.model],
         ["Prompts version", str(run.meta.get("prompts_version", "?"))],
@@ -367,6 +399,8 @@ def run_document(run: Run, *, max_failures: int = 20) -> Document:
 
 def comparison_document(c: Comparison) -> Document:
     name_a, name_b = c.a.condition, c.b.condition
+    if c.a.variant != c.b.variant:
+        name_a, name_b = f"{name_a} ({c.a.variant})", f"{name_b} ({c.b.variant})"
     if name_a == name_b:
         name_a, name_b = f"A ({name_a})", f"B ({name_b})"
     level = f"{(1 - c.alpha) * 100:g}%"

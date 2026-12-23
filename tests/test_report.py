@@ -187,6 +187,34 @@ def test_compare_refuses_different_evalsets(tmp_path: Path) -> None:
         compare_runs(load_run(run_a), load_run(run_b))
 
 
+def write_swapped_run(path: Path, condition: str, outcomes: dict[int, str]) -> Path:
+    write_run(path, condition, [], evalset="swapped", base_evalset="demo", variant="number_swap")
+    lines = [json.dumps({**record(i, o), "id": f"q{i:03d}-swap"}) for i, o in outcomes.items()]
+    (path / "results.jsonl").write_text("\n".join(lines) + "\n")
+    return path
+
+
+def test_compare_pairs_rewritten_questions_with_their_originals(tmp_path: Path) -> None:
+    a = write_run(
+        tmp_path / "a", "direct", ["wrong", "correct", "correct", "wrong"], evalset="demo"
+    )
+    b = write_swapped_run(tmp_path / "b", "direct", {1: "wrong", 2: "correct"})
+    c = compare_runs(load_run(a), load_run(b), resamples=100)
+    # Items 0 and 3 have no rewritten version, so they don't count for the originals either.
+    assert (c.paired, c.excluded) == (2, 0)
+    assert (c.counts.both, c.counts.only_a) == (1, 1)
+    assert c.accuracy_a.estimate == 1.0
+    assert any("2 question(s) are only in one" in w for w in c.warnings)
+    assert "direct (number_swap) wrong" in to_markdown(comparison_document(c))
+
+
+def test_compare_warns_when_prompt_and_questions_both_change(tmp_path: Path) -> None:
+    a = write_run(tmp_path / "a", "direct", ["correct"], evalset="demo")
+    b = write_swapped_run(tmp_path / "b", "step_by_step", {0: "correct"})
+    c = compare_runs(load_run(a), load_run(b), resamples=100)
+    assert any("prompts differ too" in w for w in c.warnings)
+
+
 def test_compare_refuses_runs_with_nothing_in_common(tmp_path: Path) -> None:
     run_a, run_b = paired_runs(tmp_path, ["error"], ["correct"])
     with pytest.raises(ReportError, match="no answered items in common"):

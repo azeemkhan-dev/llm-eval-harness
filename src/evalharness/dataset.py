@@ -44,10 +44,12 @@ class Item:
     question: str
     solution: str  # the worked solution, with <<a*b=c>> calculator notes and "#### N"
     reference: Fraction
+    variant: str | None = None  # e.g. "number_swap" if the question was rewritten
 
     @property
     def id(self) -> str:
-        return f"gsm8k-test-{self.index:04d}"
+        suffix = f"-{self.variant}" if self.variant else ""
+        return f"gsm8k-test-{self.index:04d}{suffix}"
 
 
 @dataclass(frozen=True)

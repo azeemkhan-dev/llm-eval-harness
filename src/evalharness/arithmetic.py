@@ -76,12 +76,12 @@ class _Side:
     clear: bool  # nothing was left over and nothing ambiguous was dropped
 
 
-class _Unreadable(Exception):
-    pass
+class Unreadable(Exception):
+    """The tokens are not a complete arithmetic expression."""
 
 
-def _evaluate(tokens: list[str], percent: Fraction) -> Fraction:
-    """Evaluate a full token list, or raise _Unreadable."""
+def evaluate(tokens: list[str], percent: Fraction) -> Fraction:
+    """Evaluate a full token list, or raise Unreadable."""
     pos = 0
 
     def peek() -> str | None:
@@ -91,19 +91,19 @@ def _evaluate(tokens: list[str], percent: Fraction) -> Fraction:
         nonlocal pos
         token = peek()
         if token is None:
-            raise _Unreadable
+            raise Unreadable
         pos += 1
         if token == "-":
             return -atom()
         if token == "(":
             value = total()
             if peek() != ")":
-                raise _Unreadable
+                raise Unreadable
             pos += 1
         elif token[0].isdigit() or token[0] == ".":
             value = parse_number(token)
         else:
-            raise _Unreadable
+            raise Unreadable
         if peek() == "%":
             pos += 1
             value *= percent
@@ -116,7 +116,7 @@ def _evaluate(tokens: list[str], percent: Fraction) -> Fraction:
             pos += 1
             right = atom()
             if op == "/" and right == 0:
-                raise _Unreadable
+                raise Unreadable
             value = value * right if op == "*" else value / right
         return value
 
@@ -131,7 +131,7 @@ def _evaluate(tokens: list[str], percent: Fraction) -> Fraction:
 
     result = total()
     if pos != len(tokens):
-        raise _Unreadable
+        raise Unreadable
     return result
 
 
@@ -163,9 +163,9 @@ def _read_side(segment: str, *, left: bool) -> _Side | None:
     for start, end in spans:
         part = tokens[start:end]
         try:
-            value = _evaluate(part, Fraction(1, 100))
-            literal = _evaluate(part, Fraction(1))
-        except _Unreadable:
+            value = evaluate(part, Fraction(1, 100))
+            literal = evaluate(part, Fraction(1))
+        except Unreadable:
             continue
         # Only words touching the expression can change its value; the rest is prose.
         inner = [w for group in words_before[start + 1 : end] for w in group]

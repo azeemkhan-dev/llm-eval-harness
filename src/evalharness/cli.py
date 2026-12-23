@@ -50,6 +50,14 @@ from evalharness.report import (
 )
 from evalharness.runner import ItemResult, RetryPolicy, run_condition
 from evalharness.stats import minimum_detectable_effect
+from evalharness.variants import (
+    is_variant_file,
+    load_exclusions,
+    load_variant_set,
+    make_number_swaps,
+    save_variant_set,
+    select_variants,
+)
 
 DEFAULT_CACHE_PATH = Path("runs/cache/completions.jsonl")
 EXIT_STOPPED = 3  # the run stopped early on repeated rate-limit errors; rerun to resume
@@ -81,6 +89,14 @@ def build_parser() -> argparse.ArgumentParser:
     sample.add_argument("--seed", type=int, required=True)
     sample.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH)
     sample.add_argument("--out", type=Path, default=None, help="default: evalsets/<name>.json")
+
+    swap = sub.add_parser("swap", help="put new numbers into the questions of an evaluation set")
+    swap.add_argument("--evalset", type=Path, required=True)
+    swap.add_argument("--seed", type=int, required=True)
+    swap.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH)
+    swap.add_argument("--exclude", type=Path, default=None, help="JSON file: item index to reason")
+    swap.add_argument("--out", type=Path, default=None, help="default: evalsets/<name>.json")
+    swap.add_argument("--show", action="store_true", help="print each question before and after")
 
     grade = sub.add_parser("grade", help="extract the answer from a response and grade it")
     grade.add_argument("text", help="the model's response")
@@ -191,6 +207,24 @@ def _sample(args: argparse.Namespace) -> int:
     return 0
 
 
+def _swap(args: argparse.Namespace) -> int:
+    dataset = load_gsm8k(args.data)
+    excluded = load_exclusions(args.exclude) if args.exclude is not None else {}
+    variant_set = make_number_swaps(dataset, load_evalset(args.evalset), args.seed, excluded)
+    out = args.out or Path("evalsets") / f"{variant_set.name}.json"
+    save_variant_set(variant_set, out)
+    if args.show:
+        for item in select_variants(dataset, variant_set):
+            before = dataset.items[item.index]
+            print(f"{item.id}\n- {before.question}\n  = {before.reference}")
+            print(f"+ {item.question}\n  = {item.reference}\n")
+    print(f"wrote {out}: {len(variant_set.variants)} questions with new numbers")
+    print(f"left out after reading: {len(excluded)}")
+    for reason, count in sorted(variant_set.rejected.items(), key=lambda r: -r[1]):
+        print(f"rejected, {reason}: {count}")
+    return 0
+
+
 def _grade(args: argparse.Namespace) -> int:
     reference: Fraction = parse_number(args.reference)
     result = grade_text(args.text, reference)
@@ -209,12 +243,19 @@ def _print_progress(result: ItemResult) -> None:
 
 def _run(args: argparse.Namespace) -> int:
     condition = get_condition(args.condition)
-    evalset = load_evalset(args.evalset)
-    items = select(load_gsm8k(args.data), evalset)
+    dataset = load_gsm8k(args.data)
+    if is_variant_file(args.evalset):
+        variant_set = load_variant_set(args.evalset)
+        items = select_variants(dataset, variant_set)
+        name, base, variant = variant_set.name, variant_set.base_evalset, variant_set.kind
+    else:
+        evalset = load_evalset(args.evalset)
+        items = select(dataset, evalset)
+        name, base, variant = evalset.name, evalset.name, None
     if args.limit is not None:
         items = items[: args.limit]
     provider = make_provider(args.provider)
-    out_dir = args.out or Path("runs") / evalset.name / condition.name
+    out_dir = args.out or Path("runs") / name / condition.name
     with CompletionCache(args.cache) as cache:
         if cache.skipped_lines:
             print(f"cache: skipped {cache.skipped_lines} unreadable line(s)", file=sys.stderr)
@@ -236,8 +277,10 @@ def _run(args: argparse.Namespace) -> int:
             fh.write(json.dumps(result.to_json(), ensure_ascii=False) + "\n")
     ok, errors, skipped = (summary.count(s) for s in ("ok", "error", "skipped"))
     meta = {
-        "evalset": evalset.name,
-        "dataset_sha256": evalset.dataset_sha256,
+        "evalset": name,
+        "base_evalset": base,
+        "variant": variant,
+        "dataset_sha256": dataset.sha256,
         "condition": condition.name,
         "prompts_version": PROMPTS_VERSION,
         "template": condition.template,
@@ -376,6 +419,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "ask": _ask,
         "fetch-data": _fetch,
         "sample": _sample,
+        "swap": _swap,
         "grade": _grade,
         "run": _run,
         "report": _report,

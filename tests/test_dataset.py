@@ -160,7 +160,7 @@ def test_committed_evalset_is_well_formed() -> None:
     """The committed 200-item set must match the pinned dataset hash and be valid."""
     from evalharness.dataset import GSM8K_TEST_SHA256, GSM8K_TEST_SIZE
 
-    files = sorted(EVALSETS.glob("gsm8k_test_*.json"))
+    files = sorted(EVALSETS.glob("gsm8k_test_*_seed[0-9][0-9][0-9][0-9].json"))
     assert files, "no committed evaluation set"
     for path in files:
         evalset = load_evalset(path)

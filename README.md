@@ -27,6 +27,52 @@ The 200 problems used for the runs are listed in
 with `evalh sample --n 200 --seed 2026`. The file also stores the dataset's SHA-256, and
 the harness refuses to run it against a different file.
 
+## Questions with new numbers
+
+GSM8K has been public since 2021, so a model may have seen the test questions in training.
+To check for that, the harness puts new numbers into a question and works out the new
+answer. The idea comes from [GSM-Symbolic](https://arxiv.org/abs/2410.05229), which found
+that models often do worse on rewritten versions. I'm re-testing that on a current model
+with paired statistics.
+
+```bash
+evalh swap --evalset evalsets/gsm8k_test_200_seed2026.json --seed 2026 \
+  --exclude evalsets/gsm8k_test_200_seed2026_number_swap_excluded.json --show
+```
+
+GSM8K's solutions contain calculator notes such as `<<16-3-4=9>>`. The harness links each
+number in a note to the question, to an earlier result, or to a known constant such as 7
+days in a week. It then changes the question's numbers and recalculates. New numbers have
+the same digit count and are at most 50% bigger or smaller, and whole answers stay whole.
+
+A wrong link would give a wrong answer key, so a number that could have come from two places
+keeps its value. If a number can't be traced at all, the question is dropped. Of the 200
+questions:
+
+| | Questions |
+|---|---|
+| Rewritten | 105 |
+| Couldn't be rewritten safely | 84 |
+| Left out after reading | 11 |
+
+The 11 left out no longer read right, like a cost split "four ways" between three people.
+They are listed with reasons in
+[`gsm8k_test_200_seed2026_number_swap_excluded.json`](evalsets/gsm8k_test_200_seed2026_number_swap_excluded.json).
+I fixed that list before any model answered the new questions.
+
+Reading the output also turned up two wrong answer keys. In both, the solution used a 2 the
+question never states (two parents, a trip there and back), and the harness had linked it to
+a different 2. The linking rules now cover this. `python scripts/check_number_swap.py`
+compares all 105 answers with formulas written from the question text, and they all match.
+
+The 105 questions are the ones with simple, well-annotated solutions, so they may be easier
+than the full 200. The new answers also run a little larger, by 12% on average (geometric
+mean).
+
+To compare, run both sets and pass the two folders to `evalh compare`. Each new question is
+paired with its own original, and originals without a new version are left out. At a
+discordant rate of 15%, 105 pairs can detect a gap of about 10.7 points.
+
 ## Grading
 
 The grader looks for the model's answer in this order: an `Answer:` line, then
