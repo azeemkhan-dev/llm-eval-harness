@@ -177,6 +177,22 @@ def mcnemar_exact(only_a: int, only_b: int) -> McNemarResult:
     return McNemarResult(only_a, only_b, p)
 
 
+def holm_adjust(p_values: Sequence[float]) -> list[float]:
+    """Holm's step-down correction for running several tests at once, in input order.
+
+    An adjusted value below alpha is significant with the chance of even one false alarm
+    across the whole family held at alpha.
+    """
+    if any(not 0 <= p <= 1 for p in p_values):
+        raise ValueError("p-values must be between 0 and 1")
+    adjusted = [0.0] * len(p_values)
+    running = 0.0
+    for rank, i in enumerate(sorted(range(len(p_values)), key=lambda i: p_values[i])):
+        running = max(running, min(1.0, (len(p_values) - rank) * p_values[i]))
+        adjusted[i] = running
+    return adjusted
+
+
 @dataclass(frozen=True)
 class BootstrapResult:
     difference: float  # accuracy(B) - accuracy(A) on the actual data

@@ -9,6 +9,7 @@ from evalharness.stats import (
     binom_cdf,
     clopper_pearson_interval,
     cohen_kappa,
+    holm_adjust,
     mcnemar_exact,
     mcnemar_power,
     minimum_detectable_effect,
@@ -93,6 +94,16 @@ def test_paired_counts() -> None:
 def test_paired_counts_rejects_mismatched_lengths() -> None:
     with pytest.raises(ValueError):
         paired_counts([True], [True, False])
+
+
+def test_holm_adjust() -> None:
+    # Sorted: 0.01*4, 0.02*3, 0.03*2, 0.04*1, and no value may be below the one before it.
+    assert holm_adjust([0.04, 0.01, 0.03, 0.02]) == pytest.approx([0.06, 0.04, 0.06, 0.06])
+    assert holm_adjust([0.03]) == [0.03]
+    assert holm_adjust([0.9, 0.8]) == [1.0, 1.0]
+    assert holm_adjust([]) == []
+    with pytest.raises(ValueError):
+        holm_adjust([1.5])
 
 
 def test_mcnemar_reference_values() -> None:

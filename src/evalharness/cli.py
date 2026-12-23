@@ -43,6 +43,7 @@ from evalharness.report import (
     check_gate,
     compare_runs,
     comparison_document,
+    family_document,
     load_run,
     run_document,
     summarize,
@@ -158,6 +159,24 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"exit {EXIT_GATE} if B is significantly less accurate than A",
     )
 
+    family = sub.add_parser(
+        "compare-all", help="run several planned comparisons and correct for doing so (Holm)"
+    )
+    family.add_argument(
+        "--pair",
+        type=Path,
+        nargs=2,
+        action="append",
+        required=True,
+        metavar=("A", "B"),
+        help="two run folders, baseline first; repeat for each comparison",
+    )
+    family.add_argument("--md", type=Path, default=None, help="write Markdown here")
+    family.add_argument("--html", type=Path, default=None, help="write HTML here")
+    family.add_argument("--alpha", type=float, default=0.05)
+    family.add_argument("--resamples", type=int, default=10_000)
+    family.add_argument("--seed", type=int, default=0, help="bootstrap seed")
+
     judge = sub.add_parser(
         "judge", help="have a model review a run's answers, and check it against the grader"
     )
@@ -167,6 +186,9 @@ def build_parser() -> argparse.ArgumentParser:
     judge.add_argument("--rpm", type=float, default=0, help="max requests per minute (0 = no cap)")
     judge.add_argument("--max-attempts", type=int, default=5)
     judge.add_argument("--cache", type=Path, default=DEFAULT_CACHE_PATH)
+    judge.add_argument(
+        "--only-wrong", action="store_true", help="judge only the answers the grader marked wrong"
+    )
     judge.add_argument("--md", type=Path, default=None, help="write Markdown here")
     judge.add_argument("--html", type=Path, default=None, help="write HTML here")
 
@@ -390,6 +412,17 @@ def _compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def _compare_all(args: argparse.Namespace) -> int:
+    comparisons = [
+        compare_runs(
+            load_run(a), load_run(b), alpha=args.alpha, resamples=args.resamples, seed=args.seed
+        )
+        for a, b in args.pair
+    ]
+    _write_document(family_document(comparisons), args.md, args.html)
+    return 0
+
+
 def _print_judgement(result: Judgement) -> None:
     detail = result.error if result.status != "ok" else result.verdict or "unreadable reply"
     print(f"{result.id} {result.status}: {detail}", file=sys.stderr)
@@ -407,6 +440,7 @@ def _judge(args: argparse.Namespace) -> int:
                 concurrency=args.concurrency,
                 retry=RetryPolicy(max_attempts=args.max_attempts),
                 min_interval_s=60 / args.rpm if args.rpm > 0 else 0.0,
+                only_wrong=args.only_wrong,
                 on_judgement=_print_judgement,
             )
         )
@@ -419,13 +453,15 @@ def _judge(args: argparse.Namespace) -> int:
         "prompt_version": JUDGE_PROMPT_VERSION,
         "template": JUDGE_TEMPLATE,
         "config": dataclasses.asdict(JUDGE_CONFIG),
+        "only_wrong": args.only_wrong,
         "calls": summary.calls,
         "stopped_early": summary.stopped_early,
     }
     (args.run_dir / "judge_meta.json").write_text(
         json.dumps(meta, indent=1) + "\n", encoding="utf-8", newline="\n"
     )
-    _write_document(judge_document(run, summary, provider.model), args.md, args.html)
+    doc = judge_document(run, summary, provider.model, only_wrong=args.only_wrong)
+    _write_document(doc, args.md, args.html)
     if summary.stopped_early:
         print("stopped early after repeated rate-limit errors; rerun to resume", file=sys.stderr)
         return EXIT_STOPPED
@@ -458,6 +494,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "run": _run,
         "report": _report,
         "compare": _compare,
+        "compare-all": _compare_all,
         "judge": _judge,
         "power": _power,
     }

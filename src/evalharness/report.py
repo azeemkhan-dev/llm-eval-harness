@@ -24,6 +24,7 @@ from evalharness.stats import (
     McNemarResult,
     PairedCounts,
     clopper_pearson_interval,
+    holm_adjust,
     mcnemar_exact,
     paired_bootstrap,
     paired_counts,
@@ -468,6 +469,52 @@ def comparison_document(c: Comparison) -> Document:
             Section("Result", [verdict, overview]),
             Section("Paired outcomes", [table_2x2]),
             Section("Tests", [tests, *notes]),
+        ],
+    )
+
+
+def family_document(comparisons: list[Comparison]) -> Document:
+    """Several planned comparisons in one table, with Holm-adjusted p-values."""
+    if not comparisons:
+        raise ReportError("no comparisons given")
+    alpha = comparisons[0].alpha
+    adjusted = holm_adjust([c.mcnemar.p_value for c in comparisons])
+    rows = []
+    notes: list[Block] = []
+    for number, (c, p) in enumerate(zip(comparisons, adjusted, strict=True), 1):
+        b = c.bootstrap
+        rows.append(
+            [
+                str(number),
+                f"{c.a.condition} ({c.a.variant})",
+                f"{c.b.condition} ({c.b.variant})",
+                str(c.paired),
+                _pct(c.accuracy_a.estimate),
+                _pct(c.accuracy_b.estimate),
+                f"{b.difference * 100:+.1f} ({b.low * 100:+.1f} to {b.high * 100:+.1f})",
+                f"{c.counts.only_a} / {c.counts.only_b}",
+                f"{c.mcnemar.p_value:.4f}",
+                f"{p:.4f}",
+                "yes" if p < alpha else "no",
+            ]
+        )
+        notes += [f"Comparison {number}: {warning}" for warning in c.warnings]
+    headers = ["#", "A", "B", "Pairs", "A correct", "B correct", "B minus A, points (95% interval)"]
+    headers += ["Only A right / only B right", "p", "Holm p", "Significant"]
+    return Document(
+        f"{len(comparisons)} planned comparisons",
+        [
+            Section(
+                "Results",
+                [
+                    Table(headers, rows),
+                    f"p is McNemar's exact test. Significant means the Holm-adjusted p is below "
+                    f"{alpha:g}, which allows for running {len(comparisons)} tests. The bootstrap "
+                    "intervals are not adjusted. A result that isn't significant doesn't show "
+                    "that there is no difference.",
+                    *notes,
+                ],
+            )
         ],
     )
 

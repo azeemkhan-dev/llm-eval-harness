@@ -12,6 +12,39 @@ An evaluation harness for LLM math reasoning on [GSM8K](https://github.com/opena
 - An LLM judge that also labels each mistake, checked against code with Cohen's kappa.
 - A `--fail-under` gate so the harness can run in CI.
 
+## Test plan
+
+I fixed this plan on 23 December 2026, before any model had seen the rewritten questions. A
+small trial on the original questions came first: 9 of 12 correct with the direct prompt
+and 20 of 20 step by step.
+
+The model is `gemini-3.5-flash-lite`. It answers every question once with each prompt, at
+temperature 0:
+
+| Questions | Direct | Step by step |
+|---|---|---|
+| Original | 200 | 200 |
+| New numbers | 105 | 105 |
+| Irrelevant sentence | 200 | 200 |
+
+There are five main comparisons:
+
+1. Direct against step by step, on the original questions
+2. Original against new numbers, direct prompt
+3. Original against new numbers, step by step
+4. Original against irrelevant sentence, direct prompt
+5. Original against irrelevant sentence, step by step
+
+Each one uses McNemar's exact test. With five tests, one could look significant by luck, so
+the p-values get Holm's correction and 0.05 applies to the corrected value. Anything else
+in the results is exploratory. `evalh compare-all` runs the five together.
+
+The judge reviews every answer in the two original runs, to measure how well it agrees with
+the grader. In the other four runs it only labels the wrong answers (`evalh judge
+--only-wrong`).
+
+No question or answer will be dropped after the results are in.
+
 ## Data
 
 The GSM8K test split (1,319 problems, MIT licence, from

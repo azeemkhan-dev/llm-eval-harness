@@ -187,6 +187,19 @@ def test_compare_refuses_different_evalsets(tmp_path: Path) -> None:
         compare_runs(load_run(run_a), load_run(run_b))
 
 
+def test_cli_compare_all_corrects_for_several_tests(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # 7 against 0 gives p = 0.0156 alone, which is not enough when four tests are run.
+    a, b = paired_runs(tmp_path, ["wrong"] * 7 + ["correct"] * 3, ["correct"] * 10)
+    pair = ["--pair", str(a), str(b)]
+    assert main(["compare-all", *pair, "--resamples", "100"]) == 0
+    assert "| 0.0156 | 0.0156 | yes |" in capsys.readouterr().out
+    assert main(["compare-all", *(pair * 4), "--resamples", "100"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("| 0.0156 | 0.0625 | no |") == 4 and "4 planned comparisons" in out
+
+
 def write_swapped_run(path: Path, condition: str, outcomes: dict[int, str]) -> Path:
     write_run(path, condition, [], evalset="swapped", base_evalset="demo", variant="number_swap")
     lines = [json.dumps({**record(i, o), "id": f"q{i:03d}-swap"}) for i, o in outcomes.items()]

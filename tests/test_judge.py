@@ -91,6 +91,20 @@ def test_parse_reply(text: str, verdict: str | None, label: str | None) -> None:
 
 
 @pytest.mark.asyncio
+async def test_only_wrong_answers_can_be_judged(tmp_path: Path) -> None:
+    run = load_run(write_run(tmp_path / "run", RECORDS))
+    with CompletionCache(tmp_path / "cache.jsonl") as cache:
+        summary = await judge_run(run, FakeProvider(judge_model), cache=cache, only_wrong=True)
+        assert [j.id for j in summary.judgements] == ["q1", "q2", "q3", "q4"]
+        text = to_markdown(judge_document(run, summary, "judge", only_wrong=True))
+        assert "agreement isn't measured" in text and "called 0 of them correct" in text
+
+        perfect = load_run(write_run(tmp_path / "perfect", RECORDS[:1]))
+        summary = await judge_run(perfect, FakeProvider(judge_model), cache=cache, only_wrong=True)
+    assert (summary.judgements, summary.calls) == ([], 0)
+
+
+@pytest.mark.asyncio
 async def test_judge_run_compares_with_grader_and_checker(tmp_path: Path) -> None:
     run = load_run(write_run(tmp_path / "run", RECORDS))
     provider = FakeProvider(judge_model)

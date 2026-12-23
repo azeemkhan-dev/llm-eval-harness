@@ -163,12 +163,19 @@ async def judge_run(
     concurrency: int = 4,
     retry: RetryPolicy | None = None,
     min_interval_s: float = 0.0,
+    only_wrong: bool = False,
     on_judgement: Callable[[Judgement], None] | None = None,
 ) -> JudgeSummary:
-    """Judge every answered item in a run. Items with no answer are left out."""
+    """Judge every answered item in a run. Items with no answer are left out.
+
+    With `only_wrong`, only the answers the grader marked wrong are judged. That is enough to
+    label mistakes, but says nothing about how often the judge and the grader agree.
+    """
     records = [r for r in run.records if r.get("status") == "ok"]
     if not records:
         raise ReportError(f"{run.path}: the run has no answers to judge")
+    if only_wrong:
+        records = [r for r in records if not r.get("correct")]
 
     def report(position: int, outcome: Outcome) -> None:
         if on_judgement is not None:
@@ -251,7 +258,9 @@ def _agreement_blocks(agreement: Agreement, code: str, labels: tuple[str, ...]) 
     return [table, text]
 
 
-def judge_document(run: Run, summary: JudgeSummary, judge_model: str) -> Document:
+def judge_document(
+    run: Run, summary: JudgeSummary, judge_model: str, *, only_wrong: bool = False
+) -> Document:
     judgements = summary.judgements
     answered = [j for j in judgements if j.status == "ok"]
     unreadable = sum(j.verdict is None for j in answered)
@@ -296,6 +305,11 @@ def judge_document(run: Run, summary: JudgeSummary, judge_model: str) -> Documen
 
     missed = [j for j in judgements if j.verdict is not None and j.verdict != j.grader_verdict]
     verdict_blocks = _agreement_blocks(verdict_agreement(judgements), "Grader", VERDICTS)
+    if only_wrong:
+        verdict_blocks = [
+            "Only the answers the grader marked wrong were judged, so agreement isn't measured. "
+            f"The judge called {len(missed)} of them correct."
+        ]
     if missed:
         verdict_blocks.append(
             Table(
