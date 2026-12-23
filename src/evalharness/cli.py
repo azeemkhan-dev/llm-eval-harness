@@ -16,6 +16,7 @@ from evalharness.cache import CompletionCache
 from evalharness.dataset import (
     DEFAULT_DATA_PATH,
     GSM8K_TEST_SHA256,
+    Dataset,
     DatasetError,
     fetch_gsm8k,
     load_evalset,
@@ -51,7 +52,10 @@ from evalharness.report import (
 from evalharness.runner import ItemResult, RetryPolicy, run_condition
 from evalharness.stats import minimum_detectable_effect
 from evalharness.variants import (
+    VariantSet,
+    add_sentences,
     is_variant_file,
+    load_distractors,
     load_exclusions,
     load_variant_set,
     make_number_swaps,
@@ -97,6 +101,19 @@ def build_parser() -> argparse.ArgumentParser:
     swap.add_argument("--exclude", type=Path, default=None, help="JSON file: item index to reason")
     swap.add_argument("--out", type=Path, default=None, help="default: evalsets/<name>.json")
     swap.add_argument("--show", action="store_true", help="print each question before and after")
+
+    distract = sub.add_parser(
+        "distract", help="add an irrelevant sentence to each question of an evaluation set"
+    )
+    distract.add_argument("--evalset", type=Path, required=True)
+    distract.add_argument(
+        "--sentences", type=Path, required=True, help="JSON file: item index to sentence"
+    )
+    distract.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH)
+    distract.add_argument("--out", type=Path, default=None, help="default: evalsets/<name>.json")
+    distract.add_argument(
+        "--show", action="store_true", help="print each question before and after"
+    )
 
     grade = sub.add_parser("grade", help="extract the answer from a response and grade it")
     grade.add_argument("text", help="the model's response")
@@ -207,6 +224,13 @@ def _sample(args: argparse.Namespace) -> int:
     return 0
 
 
+def _show_variants(dataset: Dataset, variant_set: VariantSet) -> None:
+    for item in select_variants(dataset, variant_set):
+        before = dataset.items[item.index]
+        print(f"{item.id}\n- {before.question}\n  = {before.reference}")
+        print(f"+ {item.question}\n  = {item.reference}\n")
+
+
 def _swap(args: argparse.Namespace) -> int:
     dataset = load_gsm8k(args.data)
     excluded = load_exclusions(args.exclude) if args.exclude is not None else {}
@@ -214,14 +238,23 @@ def _swap(args: argparse.Namespace) -> int:
     out = args.out or Path("evalsets") / f"{variant_set.name}.json"
     save_variant_set(variant_set, out)
     if args.show:
-        for item in select_variants(dataset, variant_set):
-            before = dataset.items[item.index]
-            print(f"{item.id}\n- {before.question}\n  = {before.reference}")
-            print(f"+ {item.question}\n  = {item.reference}\n")
+        _show_variants(dataset, variant_set)
     print(f"wrote {out}: {len(variant_set.variants)} questions with new numbers")
     print(f"left out after reading: {len(excluded)}")
     for reason, count in sorted(variant_set.rejected.items(), key=lambda r: -r[1]):
         print(f"rejected, {reason}: {count}")
+    return 0
+
+
+def _distract(args: argparse.Namespace) -> int:
+    dataset = load_gsm8k(args.data)
+    evalset = load_evalset(args.evalset)
+    variant_set = add_sentences(dataset, evalset, load_distractors(args.sentences))
+    out = args.out or Path("evalsets") / f"{variant_set.name}.json"
+    save_variant_set(variant_set, out)
+    if args.show:
+        _show_variants(dataset, variant_set)
+    print(f"wrote {out}: {len(variant_set.variants)} questions with an irrelevant sentence")
     return 0
 
 
@@ -420,6 +453,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "fetch-data": _fetch,
         "sample": _sample,
         "swap": _swap,
+        "distract": _distract,
         "grade": _grade,
         "run": _run,
         "report": _report,

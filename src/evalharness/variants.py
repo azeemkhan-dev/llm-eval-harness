@@ -1,4 +1,7 @@
-"""Swap the numbers in a GSM8K question and work out the new answer.
+"""Rewrite GSM8K questions: new numbers, or one extra sentence that doesn't matter.
+
+Number swaps
+------------
 
 GSM8K's worked solutions carry calculator notes such as ``<<16-3-4=9>>``. Each number in a
 note is linked to where it came from: a number in the question, the result of an earlier
@@ -17,6 +20,13 @@ reveal it, because linked values are equal by definition. So the linking is stri
 
 New numbers stay close to the old ones: same digit count and between half and one and a half
 times the size. That keeps a drop in accuracy from being put down to harder sums.
+
+Irrelevant sentences
+--------------------
+One sentence with a number goes in just before the final question, and the answer stays the
+same. The sentences come from a file with one entry per question. A template such as "a
+friend has 9 apples" could change the answer to "how many apples altogether?". Code can only
+check the form of a sentence. That it is irrelevant has to be checked by reading.
 """
 
 from __future__ import annotations
@@ -48,6 +58,7 @@ RejectReason = Literal[
 ]
 
 NUMBER_SWAP = "number_swap"
+IRRELEVANT_SENTENCE = "irrelevant_sentence"
 MAX_ATTEMPTS = 5_000
 SMALL = 12  # unstated counts (2 parents, 4 seasons) are about this size at most
 
@@ -479,6 +490,83 @@ def _draws(
         yield values
 
 
+# --- irrelevant sentences -------------------------------------------------------------
+
+_SENTENCE_END_RE = re.compile(
+    r"(?<!\bDr)(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bvs)[.!?][\"'\u201d\u2019)]*\s+(?=\S)"
+)
+
+
+@dataclass(frozen=True)
+class Distractor:
+    """A sentence to add. It goes before the last sentence unless `before` says otherwise."""
+
+    sentence: str
+    before: str | None = None  # the text it has to come before
+
+
+def add_sentence(item: Item, distractor: Distractor) -> Variant:
+    """Put an irrelevant sentence into a question, or raise ValueError if its form is wrong."""
+    sentence = distractor.sentence
+    if sentence != sentence.strip() or not sentence.endswith("."):
+        raise ValueError(f"item {item.index}: not a clean sentence: {sentence!r}")
+    if _SENTENCE_END_RE.search(sentence):
+        raise ValueError(f"item {item.index}: more than one sentence: {sentence!r}")
+    numbers = [m.value for m in find_mentions(sentence)]
+    if len(numbers) != 1:
+        raise ValueError(f"item {item.index}: needs exactly one number: {sentence!r}")
+    # If the number were already in the problem, using it wouldn't show the model was misled.
+    working = [parse_number(m[0]) for m in re.finditer(_DIGITS, item.solution)]
+    taken = {m.value for m in find_mentions(item.question)} | set(working) | {item.reference}
+    if numbers[0] in taken:
+        raise ValueError(f"item {item.index}: {numbers[0]} is already in the problem")
+
+    question = item.question
+    if distractor.before is not None:
+        if question.count(distractor.before) != 1:
+            raise ValueError(f"item {item.index}: {distractor.before!r} is not there exactly once")
+        at = question.index(distractor.before)
+    else:
+        ends = [m.end() for m in _SENTENCE_END_RE.finditer(question)]
+        at = ends[-1] if ends else len(question) - len(question.lstrip())
+    return Variant(item.index, (Change(at, "", sentence + " "),), item.reference)
+
+
+def add_sentences(
+    dataset: Dataset, evalset: EvalSet, distractors: Mapping[int, Distractor]
+) -> VariantSet:
+    """Add one irrelevant sentence to every question of `evalset`."""
+    different = sorted(set(distractors) ^ set(evalset.indices))
+    if different:
+        raise DatasetError(f"sentences and {evalset.name} don't cover the same items: {different}")
+    try:
+        variants = [add_sentence(i, distractors[i.index]) for i in select(dataset, evalset)]
+    except ValueError as exc:
+        raise DatasetError(str(exc)) from exc
+    return VariantSet(
+        f"{evalset.name}_{IRRELEVANT_SENTENCE}",
+        IRRELEVANT_SENTENCE,
+        evalset.name,
+        dataset.sha256,
+        None,
+        tuple(variants),
+        {},
+        {},
+    )
+
+
+def load_distractors(path: Path) -> dict[int, Distractor]:
+    """Read ``{"12": "A sentence."}``; a value can also be ``{"sentence": ..., "before": ...}``."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return {
+            int(i): Distractor(v) if isinstance(v, str) else Distractor(v["sentence"], v["before"])
+            for i, v in raw.items()
+        }
+    except (OSError, ValueError, AttributeError, KeyError, TypeError) as exc:
+        raise DatasetError(f"{path}: expected a JSON object of item index to sentence") from exc
+
+
 # --- variant sets ---------------------------------------------------------------------
 
 
@@ -494,7 +582,7 @@ class VariantSet:
     kind: str
     base_evalset: str
     dataset_sha256: str
-    seed: int
+    seed: int | None  # None if nothing was drawn at random
     variants: tuple[Variant, ...]
     excluded: Mapping[int, str]  # index -> why it was left out after reading it
     rejected: Mapping[str, int]  # reason -> how many questions couldn't be rewritten
@@ -590,7 +678,7 @@ def load_variant_set(path: Path) -> VariantSet:
             raw["variant"],
             raw["base_evalset"],
             raw["dataset_sha256"],
-            int(raw["seed"]),
+            None if raw["seed"] is None else int(raw["seed"]),
             variants,
             {int(i): why for i, why in raw["excluded"].items()},
             raw["rejected"],
@@ -606,7 +694,8 @@ def select_variants(dataset: Dataset, variant_set: VariantSet) -> list[Item]:
     """The rewritten questions as items, ready to run."""
     indices = tuple(v.index for v in variant_set.variants)
     originals = select(
-        dataset, EvalSet(variant_set.name, variant_set.dataset_sha256, variant_set.seed, indices)
+        dataset,
+        EvalSet(variant_set.name, variant_set.dataset_sha256, variant_set.seed or 0, indices),
     )
     items: list[Item] = []
     for item, variant in zip(originals, variant_set.variants, strict=True):

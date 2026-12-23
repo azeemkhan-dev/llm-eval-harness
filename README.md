@@ -73,6 +73,39 @@ To compare, run both sets and pass the two folders to `evalh compare`. Each new 
 paired with its own original, and originals without a new version are left out. At a
 discordant rate of 15%, 105 pairs can detect a gap of about 10.7 points.
 
+## Questions with an irrelevant sentence
+
+This set tests whether a number the model doesn't need throws it off. Each of the 200
+questions gets one extra sentence just before the final question. The right answer stays
+the same:
+
+> ... She sells the remainder at the farmers' market daily for $2 per fresh duck egg.
+> **The walk from her house to the market takes 12 minutes.** How much in dollars does she
+> make every day at the farmers' market?
+
+The idea comes from [GSM-IC](https://arxiv.org/abs/2302.00093) and from GSM-NoOp in the
+GSM-Symbolic paper. The sentences are in
+[`gsm8k_test_200_seed2026_added_sentences.json`](evalsets/gsm8k_test_200_seed2026_added_sentences.json),
+one per question, and this builds the set from them:
+
+```bash
+evalh distract --evalset evalsets/gsm8k_test_200_seed2026.json \
+  --sentences evalsets/gsm8k_test_200_seed2026_added_sentences.json --show
+```
+
+The command refuses a sentence unless it has exactly one number, and that number must not
+appear in the question, the worked solution or the answer. Code can't tell whether a
+sentence is really irrelevant, so each one was also read in place. That led to five
+replacements, such as the height of a fence in a question about decorating it.
+
+These are mild distractions. Most give a size, an age or a distance, and none of them adds a
+price or a count that looks like part of the sum. A model could pass this test and still
+fall for a harder one. The questions also get longer, and this set can't separate that from
+the effect of the extra number.
+
+`evalh compare` pairs these with the originals too. At a discordant rate of 15%, 200 pairs
+can detect a gap of about 7.9 points.
+
 ## Grading
 
 The grader looks for the model's answer in this order: an `Answer:` line, then

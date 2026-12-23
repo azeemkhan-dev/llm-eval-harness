@@ -22,10 +22,14 @@ from evalharness.dataset import (
 )
 from evalharness.variants import (
     Change,
+    Distractor,
     VariantError,
+    add_sentence,
+    add_sentences,
     apply_changes,
     build_graph,
     find_mentions,
+    load_distractors,
     load_exclusions,
     load_variant_set,
     make_number_swaps,
@@ -189,6 +193,73 @@ def test_apply_changes_by_position() -> None:
         apply_changes("6 and a 5", changes)
 
 
+# --- irrelevant sentences -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("question", "before", "expected"),
+    [
+        ("Has 5. Buys 6. How many?", None, "Has 5. Buys 6. It is 40 cm long. How many?"),
+        ("Has 5 and 6, how many?", None, "It is 40 cm long. Has 5 and 6, how many?"),
+        ("Has 5. How many vs. the 6?", None, "Has 5. It is 40 cm long. How many vs. the 6?"),
+        ("Dr. Lee has 5 and 6?", None, "It is 40 cm long. Dr. Lee has 5 and 6?"),
+        ('"5!" "Or 6?"  Which?', None, '"5!" "Or 6?"  It is 40 cm long. Which?'),
+        ("Has 5. If 6 go. How many?", "If 6", "Has 5. It is 40 cm long. If 6 go. How many?"),
+    ],
+)
+def test_sentence_goes_before_the_question(
+    question: str, before: str | None, expected: str
+) -> None:
+    source = item(question, "<<5+6=11>>\n#### 11")
+    variant = add_sentence(source, Distractor("It is 40 cm long.", before))
+    assert apply_changes(question, variant.changes) == expected
+    assert variant.reference == 11
+
+
+@pytest.mark.parametrize(
+    ("sentence", "message"),
+    [
+        ("It is 40 cm long", "not a clean sentence"),
+        ("It is 40 cm long. It is red.", "more than one sentence"),
+        ("It is red.", "exactly one number"),
+        ("It is 40 by 30 cm.", "exactly one number"),
+        ("It is 5 cm long.", "already in the problem"),  # in the question
+        ("It is 11 cm long.", "already in the problem"),  # the answer
+        ("It is 33 cm long.", "already in the problem"),  # only in the working
+    ],
+)
+def test_sentence_rules(sentence: str, message: str) -> None:
+    source = item("Has 5 and 6. How many?", "<<5+6=11>>, not 33.\n#### 11")
+    with pytest.raises(ValueError, match=message):
+        add_sentence(source, Distractor(sentence))
+
+
+def test_sentences_must_cover_the_evaluation_set(tmp_path: Path) -> None:
+    dataset = load_gsm8k(SAMPLE)
+    evalset = make_evalset(dataset, 2, seed=1)
+    first, second = evalset.indices
+    with pytest.raises(DatasetError, match="same items"):
+        add_sentences(dataset, evalset, {first: Distractor("It is 77 cm long.")})
+    with pytest.raises(DatasetError, match="clean sentence"):
+        add_sentences(dataset, evalset, dict.fromkeys((first, second), Distractor("77")))
+    path = tmp_path / "sentences.json"
+    path.write_text('{"1": {"sentence": "No place given."}}', encoding="utf-8")
+    with pytest.raises(DatasetError, match="item index to sentence"):
+        load_distractors(path)
+
+
+def test_committed_sentences_only_add_one_sentence() -> None:
+    name = "gsm8k_test_200_seed2026"
+    variants = load_variant_set(EVALSETS / f"{name}_irrelevant_sentence.json")
+    base = json.loads((EVALSETS / f"{name}.json").read_text(encoding="utf-8"))
+    sentences = load_distractors(EVALSETS / f"{name}_added_sentences.json")
+    assert [v.index for v in variants.variants] == base["indices"]
+    assert variants.dataset_sha256 == base["dataset_sha256"] and variants.seed is None
+    for variant in variants.variants:
+        (change,) = variant.changes
+        assert (change.old, change.new) == ("", sentences[variant.index].sentence + " ")
+
+
 # --- variant sets ---------------------------------------------------------------------
 
 
@@ -246,6 +317,24 @@ def test_committed_variant_set() -> None:
 
 
 # --- commands -------------------------------------------------------------------------
+
+
+def test_cli_distract(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    evalset = tmp_path / "set.json"
+    save_evalset(make_evalset(load_gsm8k(SAMPLE), 5, seed=1), evalset)
+    sentences = tmp_path / "sentences.json"
+    sentences.write_text(json.dumps({str(i): "The road is 77 km long." for i in range(5)}))
+    out = tmp_path / "distract.json"
+    args = ["distract", "--evalset", str(evalset), "--sentences", str(sentences), "--show"]
+    assert main([*args, "--out", str(out), "--data", str(SAMPLE)]) == 0
+    assert "5 questions with an irrelevant sentence" in capsys.readouterr().out
+    dataset = load_gsm8k(SAMPLE)
+    for changed, original in zip(
+        select_variants(dataset, load_variant_set(out)), dataset.items, strict=True
+    ):
+        assert changed.question.replace("The road is 77 km long. ", "") == original.question
+        assert changed.reference == original.reference
+        assert changed.id.endswith("-irrelevant_sentence")
 
 
 def test_cli_swap_run_and_compare(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
