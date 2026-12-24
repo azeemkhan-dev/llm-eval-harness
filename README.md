@@ -285,6 +285,29 @@ To score your own chain, pass `build_chain` to `LangChainProvider`. It gets the 
 settings and returns a runnable that takes `{"prompt": ..., "system": [...]}` and gives back an
 `AIMessage`. The harness can't check that a custom chain applies those settings.
 
+## Live page
+
+```bash
+evalh serve    # http://127.0.0.1:8000
+```
+
+Pick Gemini or LangChain and a number of questions, then press Run. Each question has one square
+per prompt. It turns blue for right or orange for wrong, and you can click it to read the
+answer. The paired test appears when both prompts are done.
+
+Answers go to the same cache as `evalh run`, so questions you've already run cost nothing. The
+page doesn't write a run folder, and only your own computer can open it.
+
+[Watch a longer recording](docs/demo-full.gif) (about 2 minutes): ten questions live, in real
+time, with calls spaced out to stay under Gemini's free limit.
+
+To record the short one again (needs Google Chrome and a running `evalh serve --rpm 0`):
+
+```bash
+pip install playwright pillow
+python scripts/record_demo.py --out docs/demo.gif
+```
+
 ## Statistics
 
 Both prompts answer the same 200 questions, so the comparison is paired. The statistics

@@ -63,6 +63,7 @@ from evalharness.variants import (
     save_variant_set,
     select_variants,
 )
+from evalharness.web import Dashboard, make_server
 
 DEFAULT_CACHE_PATH = Path("runs/cache/completions.jsonl")
 EXIT_STOPPED = 3  # the run stopped early on repeated rate-limit errors; rerun to resume
@@ -117,6 +118,16 @@ def build_parser() -> argparse.ArgumentParser:
     distract.add_argument(
         "--show", action="store_true", help="print each question before and after"
     )
+
+    serve = sub.add_parser("serve", help="compare both prompts on a live local page")
+    serve.add_argument(
+        "--evalset", type=Path, default=Path("evalsets/gsm8k_test_200_seed2026.json")
+    )
+    serve.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH)
+    serve.add_argument("--cache", type=Path, default=DEFAULT_CACHE_PATH)
+    serve.add_argument("--rpm", type=float, default=12, help="max requests per minute (0 = no cap)")
+    serve.add_argument("--concurrency", type=int, default=4)
+    serve.add_argument("--port", type=int, default=8000)
 
     grade = sub.add_parser("grade", help="extract the answer from a response and grade it")
     grade.add_argument("text", help="the model's response")
@@ -385,6 +396,26 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _serve(args: argparse.Namespace) -> int:
+    evalset = load_evalset(args.evalset)
+    dashboard = Dashboard(
+        select(load_gsm8k(args.data), evalset),
+        evalset.name,
+        cache_path=args.cache,
+        rpm=args.rpm,
+        concurrency=args.concurrency,
+    )
+    server = make_server(dashboard, args.port)
+    print(f"serving on http://127.0.0.1:{server.server_address[1]} (Ctrl-C to stop)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
 def _write_document(doc: Document, md_path: Path | None, html_path: Path | None) -> None:
     """Write the requested files; with neither, print the Markdown."""
     if md_path is None and html_path is None:
@@ -506,6 +537,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "distract": _distract,
         "grade": _grade,
         "run": _run,
+        "serve": _serve,
         "report": _report,
         "compare": _compare,
         "compare-all": _compare_all,

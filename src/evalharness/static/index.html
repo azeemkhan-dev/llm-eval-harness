@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>LLM Eval Harness · live</title>
+<style>
+  :root {
+    --ink: #16191d; --muted: #5b636e; --line: #d5d9de; --soft: #f1f3f5;
+    --right: #1f62a8; --wrong: #e07b1a; --wrong-text: #a94f00; --none: #8a929c;
+    --mono: Consolas, "SF Mono", Menlo, monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 1360px; padding: 0 32px; background: #fff; color: var(--ink);
+         font: 14px/1.5 var(--sans); font-variant-numeric: tabular-nums; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; padding: 14px 0 10px; }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  .meta, .author { color: var(--muted); font-size: 13px; }
+  .author { margin-left: auto; text-decoration: none; }
+  .author:hover { text-decoration: underline; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 350px; border-top: 1px solid var(--ink); }
+  .main { padding-right: 32px; min-width: 0; }
+  .side { padding-left: 24px; border-left: 1px solid var(--line); min-width: 0; }
+  section + section { border-top: 1px solid var(--line); }
+  h2 { margin: 0; padding: 12px 0 6px; font-size: 15px; font-weight: 600; }
+  form { display: flex; flex-wrap: wrap; gap: 10px 28px; padding: 14px 0 6px; align-items: center; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; align-items: center; }
+  legend { float: left; margin-right: 10px; color: var(--muted); padding: 0; }
+  .pick input { position: absolute; opacity: 0; }
+  .pick span { display: block; padding: 6px 13px; border: 1px solid #aab1ba; margin-left: -1px; cursor: pointer; }
+  .pick input:checked + span { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .pick input:focus-visible + span, button:focus-visible { outline: 2px solid var(--right); outline-offset: 2px; }
+  button { font: 600 14px var(--sans); cursor: pointer; }
+  #go { margin-left: auto; border: 0; border-radius: 3px; padding: 8px 30px; background: var(--right); color: #fff; }
+  #go:hover { background: #184f89; }
+  #go:disabled { background: #8a929c; cursor: default; }
+  #status { padding: 0 0 12px; color: var(--muted); }
+  .lane { padding-bottom: 14px; }
+  .lane-head { display: flex; justify-content: space-between; margin-bottom: 5px; }
+  .lane-head b { font-weight: 400; }
+  .score { font-weight: 600; }
+  .cells { display: flex; flex-wrap: wrap; gap: 4px; min-height: 30px; }
+  .cell { width: 30px; height: 30px; border: 0; padding: 0; background: #e4e7eb; color: #fff;
+          font: 600 14px/30px var(--sans); text-align: center; transition: background .2s; }
+  .many .cell { width: 15px; height: 15px; font-size: 0; }
+  .many .cells { gap: 3px; }
+  .cell.right { background: var(--right); } .cell.wrong { background: var(--wrong); color: var(--ink); }
+  .cell.none { background: var(--none); }
+  .cell.sel { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .cell:disabled { cursor: default; }
+  .empty { color: var(--muted); padding: 4px 0 16px; }
+  #verdict { font-size: 27px; line-height: 1.25; font-weight: 600; margin: 14px 0 8px; }
+  table { border-collapse: collapse; width: 100%; max-width: 640px; }
+  th, td { padding: 4px 16px 4px 0; text-align: left; }
+  th { color: var(--muted); font-weight: 400; }
+  td { border-top: 1px solid var(--line); }
+  #tests { margin: 8px 0 0; color: var(--muted); }
+  #log { list-style: none; margin: 0; padding: 0; height: 230px; overflow-y: auto; font-size: 13px; }
+  #log li { padding: 2px 0; }
+  #log .t { color: var(--muted); }
+  #log .at { display: inline-block; width: 48px; }
+  .ok { color: var(--right); } .bad { color: var(--wrong-text); }
+  #answer { height: 330px; overflow-y: auto; }
+  #answer p { margin: 0 0 8px; }
+  #answer p:first-child { font-weight: 600; }
+  #answer pre { margin: 0 0 8px; background: var(--soft); padding: 8px 10px; white-space: pre-wrap;
+                overflow-wrap: anywhere; font: 13px/1.45 var(--mono); }
+  @media (max-width: 980px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    .main { padding-right: 0; } .side { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
+    #log, #answer { height: auto; max-height: 300px; }
+  }
+  @media (max-width: 560px) { body { padding: 0 16px; } .author { margin-left: 0; } #verdict { font-size: 22px; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>LLM Eval Harness</h1>
+  <span class="meta" id="cfg"></span>
+  <a class="author" href="mailto:connect.azeemkhan@gmail.com">by Azeem Khan · connect.azeemkhan@gmail.com</a>
+</header>
+<main>
+  <div class="main">
+    <section>
+      <form id="form">
+        <fieldset id="providers"><legend>Call through</legend></fieldset>
+        <fieldset id="counts"><legend>Questions</legend></fieldset>
+        <button id="go">Run</button>
+      </form>
+      <div id="status" role="status">Ready.</div>
+    </section>
+    <section id="lanes">
+      <h2>Graded answers</h2>
+      <div class="lane"><div class="lane-head"><b>Direct answer</b><span class="score" id="score-direct"></span></div>
+        <div class="cells" id="cells-direct"></div></div>
+      <div class="lane"><div class="lane-head"><b>Step by step</b><span class="score" id="score-step_by_step"></span></div>
+        <div class="cells" id="cells-step_by_step"></div></div>
+    </section>
+    <section id="result" aria-label="Comparison"></section>
+  </div>
+  <div class="side">
+    <section><h2>Selected answer</h2><div id="answer"></div></section>
+    <section><h2>Log</h2><ol id="log"></ol></section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const NAMES = { direct: 'Direct answer', step_by_step: 'Step by step' };
+const VIA = { gemini: 'Gemini SDK', langchain: 'LangChain' };
+let run = 0, seen = 0, score = {}, timer = null;
+
+// Everything from the model or the dataset goes in as text, never as HTML.
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+const pct = (x) => (x * 100).toFixed(1) + '%';
+const pts = (x) => (x > 0 ? '+' : '') + (x * 100).toFixed(1);
+
+function choice(box, name, value, label, checked) {
+  const wrap = el('label', 'pick'), input = el('input');
+  Object.assign(input, { type: 'radio', name, value, checked });
+  input.id = name + '-' + value;
+  wrap.append(input, el('span', '', label));
+  box.append(wrap);
+}
+
+function reset(count) {
+  score = { direct: [0, 0], step_by_step: [0, 0] };
+  $('lanes').classList.toggle('many', count > 40);
+  for (const c in NAMES) {
+    $('score-' + c).textContent = '';
+    $('cells-' + c).replaceChildren(...Array.from({ length: count }, () => {
+      const b = el('button', 'cell'); b.disabled = true; b.setAttribute('aria-label', 'Waiting'); return b;
+    }));
+  }
+  $('log').replaceChildren();
+  $('result').replaceChildren(el('h2', '', 'Comparison'), el('div', 'empty', 'Appears when both prompts are done.'));
+  $('answer').replaceChildren(el('div', 'empty', 'Click a square to read the answer.'));
+}
+
+function add(e) {
+  const s = score[e.condition], cell = $('cells-' + e.condition).children[e.position];
+  s[1] += 1; if (e.correct) s[0] += 1;
+  $('score-' + e.condition).textContent = s[0] + ' / ' + s[1] + ' right';
+  const kind = e.status !== 'ok' ? 'none' : e.correct ? 'right' : 'wrong';
+  cell.classList.add(kind);
+  cell.textContent = { right: '✓', wrong: '✕', none: '–' }[kind];
+  cell.setAttribute('aria-label', e.id + ': ' + { right: 'right', wrong: 'wrong', none: 'no answer' }[kind]);
+  cell.disabled = false;
+  cell.onclick = () => show(e, cell);
+  const li = el('li');
+  li.append(el('span', 't at', e.at.toFixed(1) + 's'), el('span', kind === 'right' ? 'ok' : 'bad',
+    kind === 'none' ? 'no answer ' : (e.extracted ?? 'none') + (e.correct ? ' ✓ ' : ' ✕ (' + e.reference + ') ')),
+    el('span', 't', NAMES[e.condition].toLowerCase() + (e.cached ? ', cached' : ', ' + e.output_tokens + ' tokens')));
+  return li;
+}
+
+function show(e, cell) {
+  document.querySelectorAll('.cell.sel').forEach((c) => c.classList.remove('sel'));
+  cell.classList.add('sel');
+  const mark = el('p', e.correct ? 'ok' : 'bad',
+    e.status !== 'ok' ? (e.error || 'Skipped') : 'Got ' + (e.extracted ?? 'no number') + ', right answer ' + e.reference);
+  $('answer').replaceChildren(mark, el('p', '', e.question), el('pre', '', e.response || ''));
+}
+
+function finish(state) {
+  const r = state.result, c = r.comparison;
+  if (!c) { $('result').replaceChildren(el('div', 'empty', 'Not enough answers to compare.')); return; }
+  const better = c.difference > 0 ? 'Step by step' : 'Direct answer';
+  const verdict = el('p', '', c.significant
+    ? better + ' is more accurate, by ' + Math.abs(c.difference * 100).toFixed(1) + ' points.'
+    : 'No significant difference on ' + c.paired + ' questions.');
+  verdict.id = 'verdict';
+  const table = el('table'), head = el('tr');
+  ['Prompt', 'Right', 'Accuracy', '95% interval'].forEach((t) => head.append(el('th', '', t)));
+  table.append(head);
+  for (const [name, a, only] of [['Direct answer', c.a, c.only_a], ['Step by step', c.b, c.only_b]]) {
+    const row = el('tr');
+    row.append(el('td', '', name), el('td', 'n', (c.both + only) + ' / ' + c.paired),
+      el('td', 'n', pct(a.estimate)), el('td', 'n', pct(a.low) + ' to ' + pct(a.high)));
+    table.append(row);
+  }
+  const tests = el('p', '', 'McNemar p ' + (c.p < 0.0001 ? '< 0.0001' : '= ' + c.p.toFixed(4)) + ', difference '
+    + pts(c.difference) + ' points (' + pts(c.low) + ' to ' + pts(c.high) + ')');
+  tests.id = 'tests';
+  $('result').replaceChildren(verdict, table, tests);
+}
+
+async function poll() {
+  let state;
+  try {
+    state = await (await fetch('/api/state?' + run + ',' + seen)).json();
+  } catch {
+    $('status').textContent = 'Lost the connection to the server.'; $('go').disabled = false; return;
+  }
+  if (state.run !== run) { run = state.run; seen = 0; reset(state.count); }
+  if (state.events.length) {
+    $('log').prepend(...state.events.map(add).reverse());
+    while ($('log').children.length > 200) $('log').lastChild.remove();
+  }
+  seen = state.next;
+  if (state.status === 'running') {
+    $('status').textContent = 'Running through ' + VIA[state.provider] + ': ' + seen + ' of ' + state.count * 2 + ' answers';
+    timer = setTimeout(poll, 250);
+    return;
+  }
+  $('go').disabled = false;
+  if (state.status === 'done') {
+    const r = state.result;
+    $('status').textContent = 'Done. ' + r.model + ': ' + r.calls + ' calls, ' + r.cached + ' answers from the cache'
+      + (r.unanswered ? ', ' + r.unanswered + ' without an answer' : '');
+    finish(state);
+  } else if (state.status === 'failed') $('status').textContent = 'Failed: ' + state.error;
+}
+
+$('form').onsubmit = async (ev) => {
+  ev.preventDefault();
+  clearTimeout(timer);
+  const data = new FormData($('form'));
+  $('go').disabled = true;
+  try {
+    const res = await fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: data.get('provider'), questions: Number(data.get('questions')) }) });
+    if (!res.ok) throw new Error((await res.json()).error);
+    poll();
+  } catch (err) { $('status').textContent = 'Could not start: ' + err.message; $('go').disabled = false; }
+};
+
+(async () => {
+  const info = await (await fetch('/api/info')).json();
+  $('cfg').textContent = info.questions + ' GSM8K questions';
+  info.providers.forEach((p, i) => choice($('providers'), 'provider', p, VIA[p], i === 0));
+  [...new Set([5, 10, 50, info.questions].filter((n) => n <= info.questions))]
+    .forEach((n, i) => choice($('counts'), 'questions', n, n, i === 0));
+  reset(Math.min(5, info.questions));
+  $('form').dataset.ready = '1';
+  poll();
+})();
+</script>
+</body>
+</html>
