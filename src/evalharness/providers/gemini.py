@@ -7,6 +7,7 @@ policy and rate limiting live in one place.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -24,6 +25,9 @@ from evalharness.providers.base import (
 )
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
+# The SDK sets no limit of its own. Normal replies take a few seconds, but a judge run once
+# waited 11 minutes for one.
+DEFAULT_TIMEOUT_S = 120.0
 
 _TRANSIENT_STATUS = {408, 429, 500, 502, 503, 504}
 _REFUSAL_REASONS = {
@@ -36,8 +40,14 @@ _REFUSAL_REASONS = {
 
 
 class GeminiProvider:
-    def __init__(self, model: str = DEFAULT_MODEL, client: genai.Client | None = None) -> None:
+    def __init__(
+        self,
+        model: str = DEFAULT_MODEL,
+        client: genai.Client | None = None,
+        timeout_s: float = DEFAULT_TIMEOUT_S,
+    ) -> None:
         self._model = model
+        self._timeout_s = timeout_s
         # A zero-argument client reads GEMINI_API_KEY (or GOOGLE_API_KEY) from the environment.
         self._client = client or genai.Client()
 
@@ -54,9 +64,16 @@ class GeminiProvider:
     ) -> Completion:
         started = time.perf_counter()
         try:
-            response = await self._client.aio.models.generate_content(
-                model=self._model, contents=prompt, config=to_gemini_config(config, system)
+            response = await asyncio.wait_for(
+                self._client.aio.models.generate_content(
+                    model=self._model, contents=prompt, config=to_gemini_config(config, system)
+                ),
+                timeout=self._timeout_s,
             )
+        except TimeoutError as exc:
+            raise TransientProviderError(
+                f"Gemini sent no reply within {self._timeout_s:g} s"
+            ) from exc
         except genai_errors.APIError as exc:
             if exc.code in _TRANSIENT_STATUS:
                 raise TransientProviderError(f"Gemini {exc.code}: {exc.message}") from exc

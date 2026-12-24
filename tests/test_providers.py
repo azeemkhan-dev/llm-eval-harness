@@ -140,6 +140,25 @@ def test_gemini_rate_limits_and_server_errors_are_transient(code: int) -> None:
         asyncio.run(provider.complete("q"))
 
 
+def test_gemini_call_with_no_reply_times_out_as_transient() -> None:
+    cancelled = False
+
+    async def never_replies(**_: Any) -> Any:
+        nonlocal cancelled
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+
+    models = SimpleNamespace(generate_content=never_replies)
+    client: Any = SimpleNamespace(aio=SimpleNamespace(models=models))
+    provider = GeminiProvider(model="gemini-test", client=client, timeout_s=0.01)
+    with pytest.raises(TransientProviderError, match="no reply"):
+        asyncio.run(provider.complete("q"))
+    assert cancelled
+
+
 def test_gemini_bad_request_is_not_transient() -> None:
     provider, _ = gemini([api_error(400)])
     with pytest.raises(ProviderError) as exc:
