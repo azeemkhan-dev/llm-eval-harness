@@ -2,6 +2,14 @@
 
 An evaluation harness for LLM math reasoning on [GSM8K](https://github.com/openai/grade-school-math).
 
+On 200 questions, `gemini-3.5-flash-lite` got 193 right when asked to work step by step and
+141 when asked for the answer only (p < 0.0001).
+
+![The live page runs five questions through LangChain with both prompts, then loads the saved answers to all 200, where step by step is ahead by 26 points](docs/demo.gif)
+
+The five-question run in the recording is live. The 200-question run is loaded from saved
+answers.
+
 **Status:** every run, comparison and judge review in the [test plan](#test-plan) is done.
 
 ## Results
@@ -84,13 +92,17 @@ answer. For step by step it wrote that 18 was right but gave the verdict as inco
 counted that reply as unreadable. The third is 1048 with new numbers, step by step. The model
 again took each year's loss from the current price, and the judge sided with it.
 
-## Plan
+## What it does
 
-- Compare a direct prompt with a step-by-step prompt on 200 GSM8K test questions (fixed seed).
-- Paired significance tests (McNemar's exact test, paired bootstrap), written with the standard library.
-- Number-swap and irrelevant-sentence variants, to re-test the GSM-Symbolic finding on a current model.
-- An LLM judge that also labels each mistake, checked against code with Cohen's kappa.
-- A `--fail-under` gate so the harness can run in CI.
+- Runs a direct prompt and a step-by-step prompt on 200 GSM8K test questions (fixed seed).
+- Calls Gemini directly or through a [LangChain chain](#scoring-a-langchain-chain).
+- Compares runs with paired tests (McNemar's exact test, paired bootstrap), written with the
+  standard library.
+- Rewrites questions with new numbers or an irrelevant sentence, to re-test the GSM-Symbolic
+  finding on a current model.
+- Has a second model review the answers, and checks that judge against code with Cohen's kappa.
+- Shows a run [live in the browser](#live-page).
+- Fails a CI build when accuracy drops (`--fail-under`).
 
 ## Test plan
 
@@ -98,8 +110,7 @@ I fixed this plan on 23 December 2026, before any model had seen the rewritten q
 small trial on the original questions came first: 9 of 12 correct with the direct prompt
 and 20 of 20 step by step.
 
-The model is `gemini-3.5-flash-lite`. It answers every question once with each prompt, at
-temperature 0:
+The model is `gemini-3.5-flash-lite`. It answers every question once with each prompt:
 
 | Questions | Direct | Step by step |
 |---|---|---|
@@ -124,6 +135,11 @@ the grader. In the other four runs it only labels the wrong answers (`evalh judg
 --only-wrong`).
 
 No question or answer will be dropped after the results are in.
+
+**Correction, 24 December 2026:** this plan first said "at temperature 0". The harness does
+send that, but [Google's guide](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-3-5-flash-lite)
+says this model ignores it and always uses 1.0. So the same question can get a different
+answer on another run, and each score here comes from one try per question.
 
 ## Data
 
@@ -224,7 +240,7 @@ can detect a gap of about 7.9 points.
 The grader looks for the model's answer in this order: an `Answer:` line, then
 `\boxed{}`, then `####`, then the last number in the text. If the answer line holds an
 equation, the number after the last `=` counts. Each result records which rule found the
-answer, so the report will show how many answers came from the last-number guess.
+answer, so the report shows how many answers came from the last-number guess.
 
 Values are compared exactly as fractions, so `18.00` equals `18` and there's no float
 rounding. LaTeX money (`$\$18$`), thousands separators and Unicode minus signs all work.
