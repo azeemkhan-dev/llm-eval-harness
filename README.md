@@ -2,7 +2,7 @@
 
 An evaluation harness for LLM math reasoning on [GSM8K](https://github.com/openai/grade-school-math).
 
-**Status: work in progress.** The six runs and the five planned comparisons are done. The LLM judge hasn't reviewed the answers yet.
+**Status:** every run, comparison and judge review in the [test plan](#test-plan) is done.
 
 ## Results
 
@@ -41,6 +41,48 @@ have to confirm it.
 Six direct answers hit the 256-token limit before reaching an answer, three on the original
 questions and three with the irrelevant sentence. They count as wrong. They are also the
 only answers where the grader had to fall back on the last number in the text.
+
+### What the judge found
+
+The judge was `gemini-3.1-flash-lite`, so the model didn't review its own answers. I chose it
+after seeing the results above, when the day's free quota for the first model was nearly
+used up.
+
+| Original questions | Answers | Clear verdicts | Same as the grader | Cohen's kappa |
+|---|---|---|---|---|
+| Direct | 200 | 200 | 197 | 0.96 |
+| Step by step | 200 | 197 | 197 | 1.00 |
+
+The judge is shown the reference answer, so most of this is comparing two numbers and high
+agreement is expected. I learned more from the six answers without a match. They come from
+four questions, and I read each one:
+
+- **0823:** the answer key is wrong. It says 14, but the scores are 14 and 4, which makes 18.
+  Step by step got 18 and was marked wrong.
+- **0962 and 1048:** the wording can be read two ways. In 0962, "travel" could mean the
+  tickets or the whole trip. In 1048, a car losing 21% a year could lose it from the original
+  price or from the current one.
+- **1029:** the judge was wrong. The answer was cut off before the total, and the judge
+  worked out the missing 34 and gave credit for it.
+
+I haven't changed any scores, because the test plan says no question or answer will be
+dropped. With the right key for 0823, three of the four runs that include it would each gain one
+correct answer, and the original direct run would stay the same.
+
+The mistake types didn't tell me much. On the 16 wrong answers where both the judge and the
+equation checker gave a type, both said `logic` every time, so this doesn't show whether the
+judge can spot an arithmetic slip. In the original direct run, 54 wrong answers were just a
+number with no working. The judge is told to call those `unclear`, but it did so for only 11.
+It named a mistake for 42 and called one correct. Nobody can tell the mistake from a bare
+number, so I'm not reporting a breakdown by type.
+
+In the other four runs the judge only looked at the 113 answers the grader marked wrong. It
+agreed on 110. The other three are 0823 and 1048 again.
+
+With the irrelevant sentence, both prompts got 18 for 0823. The judge accepted the direct
+answer. For step by step it wrote that 18 was right but gave the verdict as incorrect, so I
+counted that reply as unreadable. The third is 1048 with new numbers, step by step. The model
+again took each year's loss from the current price, and the judge sided with it.
 
 ## Plan
 
