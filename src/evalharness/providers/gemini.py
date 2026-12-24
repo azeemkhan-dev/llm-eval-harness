@@ -22,6 +22,7 @@ from evalharness.providers.base import (
     ProviderError,
     RefusalError,
     TransientProviderError,
+    is_connection_error,
 )
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
@@ -83,6 +84,10 @@ class GeminiProvider:
                 # thinking_level.
                 hint = " (this model may not accept thinking_budget; try thinking_level)"
             raise ProviderError(f"Gemini {exc.code}: {exc.message}{hint}") from exc
+        except Exception as exc:
+            if is_connection_error(exc):
+                raise TransientProviderError(f"no connection to Gemini: {exc!r}") from exc
+            raise
         latency = time.perf_counter() - started
 
         if not response.candidates:

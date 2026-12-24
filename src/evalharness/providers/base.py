@@ -23,6 +23,23 @@ class RefusalError(ProviderError):
     """The model declined to answer, or the prompt was blocked."""
 
 
+# google-genai picks its HTTP library at run time, so match these by name instead of importing.
+_CONNECTION_ERRORS = {
+    ("httpx", "TransportError"),
+    ("httpx2", "TransportError"),
+    ("aiohttp", "ClientConnectionError"),
+    ("aiohttp", "ClientPayloadError"),
+}
+
+
+def is_connection_error(exc: BaseException) -> bool:
+    """True if the request failed on the network, so trying again may work."""
+    if isinstance(exc, ConnectionError):
+        return True
+    names = {(c.__module__.partition(".")[0], c.__name__) for c in type(exc).__mro__}
+    return not names.isdisjoint(_CONNECTION_ERRORS)
+
+
 @dataclass(frozen=True)
 class GenerationConfig:
     """Sampling settings for one call.

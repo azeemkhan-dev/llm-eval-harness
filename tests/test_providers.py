@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
 
@@ -157,6 +158,19 @@ def test_gemini_call_with_no_reply_times_out_as_transient() -> None:
     with pytest.raises(TransientProviderError, match="no reply"):
         asyncio.run(provider.complete("q"))
     assert cancelled
+
+
+def test_gemini_lost_connection_is_transient(closed_port: int) -> None:
+    options = types.HttpOptions(base_url=f"http://127.0.0.1:{closed_port}")
+    client = genai.Client(api_key="test-key", http_options=options)
+    with pytest.raises(TransientProviderError, match="no connection"):
+        asyncio.run(GeminiProvider(client=client).complete("q"))
+
+
+def test_gemini_bugs_are_not_hidden_as_connection_errors() -> None:
+    provider, _ = gemini([KeyError("bug")])
+    with pytest.raises(KeyError):
+        asyncio.run(provider.complete("q"))
 
 
 def test_gemini_bad_request_is_not_transient() -> None:
