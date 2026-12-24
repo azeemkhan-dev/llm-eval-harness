@@ -79,7 +79,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     ask = sub.add_parser("ask", help="send one prompt to a provider (a quick live check)")
     ask.add_argument("prompt")
-    ask.add_argument("--provider", default="gemini", help="e.g. gemini, gemini:<model>, fake")
+    ask.add_argument(
+        "--provider", default="gemini", help="gemini, langchain or fake, plus :<model>"
+    )
     ask.add_argument("--system", default=None)
     ask.add_argument("--max-output-tokens", type=int, default=1024)
     thinking = ask.add_mutually_exclusive_group()
@@ -123,14 +125,18 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="run one prompt condition over an evaluation set")
     run.add_argument("--evalset", type=Path, required=True)
     run.add_argument("--condition", required=True, choices=sorted(CONDITIONS))
-    run.add_argument("--provider", default="gemini", help="e.g. gemini, gemini:<model>, fake")
+    run.add_argument(
+        "--provider", default="gemini", help="gemini, langchain or fake, plus :<model>"
+    )
     run.add_argument("--data", type=Path, default=DEFAULT_DATA_PATH)
     run.add_argument("--limit", type=int, default=None, help="only the first N items")
     run.add_argument("--concurrency", type=int, default=4)
     run.add_argument("--rpm", type=float, default=0, help="max requests per minute (0 = no cap)")
     run.add_argument("--max-attempts", type=int, default=5)
     run.add_argument("--cache", type=Path, default=DEFAULT_CACHE_PATH)
-    run.add_argument("--out", type=Path, default=None, help="default: runs/<evalset>/<condition>")
+    run.add_argument(
+        "--out", type=Path, default=None, help="default: runs/<evalset>/<condition>[_langchain]"
+    )
 
     report = sub.add_parser("report", help="summarise one run as Markdown and/or HTML")
     report.add_argument("run_dir", type=Path, help="a folder written by `evalh run`")
@@ -181,7 +187,9 @@ def build_parser() -> argparse.ArgumentParser:
         "judge", help="have a model review a run's answers, and check it against the grader"
     )
     judge.add_argument("run_dir", type=Path, help="a folder written by `evalh run`")
-    judge.add_argument("--provider", default="gemini", help="e.g. gemini, gemini:<model>, fake")
+    judge.add_argument(
+        "--provider", default="gemini", help="gemini, langchain or fake, plus :<model>"
+    )
     judge.add_argument("--concurrency", type=int, default=4)
     judge.add_argument("--rpm", type=float, default=0, help="max requests per minute (0 = no cap)")
     judge.add_argument("--max-attempts", type=int, default=5)
@@ -296,6 +304,12 @@ def _print_progress(result: ItemResult) -> None:
         print(f"{result.item.id} error: {result.error}", file=sys.stderr)
 
 
+def default_run_dir(evalset: str, condition: str, provider: str) -> Path:
+    """LangChain runs get their own folder, so they never overwrite a direct run."""
+    suffix = "_langchain" if provider.partition(":")[0] == "langchain" else ""
+    return Path("runs") / evalset / f"{condition}{suffix}"
+
+
 def _run(args: argparse.Namespace) -> int:
     condition = get_condition(args.condition)
     dataset = load_gsm8k(args.data)
@@ -310,7 +324,7 @@ def _run(args: argparse.Namespace) -> int:
     if args.limit is not None:
         items = items[: args.limit]
     provider = make_provider(args.provider)
-    out_dir = args.out or Path("runs") / name / condition.name
+    out_dir = args.out or default_run_dir(name, condition.name, args.provider)
     with CompletionCache(args.cache) as cache:
         if cache.skipped_lines:
             print(f"cache: skipped {cache.skipped_lines} unreadable line(s)", file=sys.stderr)

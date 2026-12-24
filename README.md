@@ -258,6 +258,33 @@ rest for next time.
 Results go to `runs/<evalset>/<condition>/results.jsonl`, one line per question, next to a
 `meta.json` with the prompt, settings and model.
 
+## Scoring a LangChain chain
+
+```bash
+pip install -e ".[langchain]"
+evalh run --evalset evalsets/gsm8k_test_200_seed2026.json --condition direct \
+  --provider langchain --rpm 12
+```
+
+The `langchain` provider pipes a `ChatPromptTemplate` into `ChatGoogleGenerativeAI` and
+scores the result like any other answer. Its results go to `direct_langchain`, next to the
+direct Gemini run. The two behave differently in a few places, and the provider evens them out:
+
+- LangChain counts thinking tokens as output, so the harness subtracts them.
+- LangChain returns an empty message when Gemini blocks a prompt. The harness records a refusal.
+- LangChain's own retries are off, because the harness already paces and counts them.
+
+To check the adapter, I ran the direct prompt on the same 200 questions through LangChain on
+24 December 2026. This wasn't in the test plan. It got 137 right, against 141 the day before
+without LangChain. The two runs disagreed on 18 questions, 11 one way and 7 the other
+(p = 0.48, difference -2.0 points, 95% interval -6.0 to +2.0). The prompts and input token
+counts were the same for all 200. Some difference is expected because the model samples its
+answers: 40 of the 200 final answers changed between the two runs.
+
+To score your own chain, pass `build_chain` to `LangChainProvider`. It gets the generation
+settings and returns a runnable that takes `{"prompt": ..., "system": [...]}` and gives back an
+`AIMessage`. The harness can't check that a custom chain applies those settings.
+
 ## Statistics
 
 Both prompts answer the same 200 questions, so the comparison is paired. The statistics
@@ -351,7 +378,7 @@ an interrupted review picks up where it stopped. The output goes to `judge.jsonl
 ```bash
 python -m venv .venv
 . .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
+pip install -e ".[dev,langchain]"
 pytest
 ruff check . && ruff format --check .
 mypy

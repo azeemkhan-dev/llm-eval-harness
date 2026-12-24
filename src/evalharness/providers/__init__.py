@@ -1,4 +1,4 @@
-"""Model providers. Build one with `make_provider("gemini:<model>")` or `"fake"`."""
+"""Model providers. Build one with `make_provider`, from a spec such as `gemini:<model>`."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ __all__ = [
 
 
 def make_provider(spec: str) -> Provider:
-    """Build a provider from a spec such as ``gemini``, ``gemini:gemini-3.5-flash`` or ``fake``."""
+    """Build a provider from ``gemini``, ``langchain`` or ``fake``, plus ``:<model>`` if needed."""
     name, _, model = spec.partition(":")
     if name == "fake":
         return FakeProvider(model=model or "fake")
@@ -33,4 +33,13 @@ def make_provider(spec: str) -> Provider:
         from evalharness.providers.gemini import DEFAULT_MODEL, GeminiProvider
 
         return GeminiProvider(model=model or DEFAULT_MODEL)
-    raise ValueError(f"unknown provider {name!r} (expected 'gemini' or 'fake')")
+    if name == "langchain":
+        try:
+            from evalharness.providers import langchain
+        except ModuleNotFoundError as exc:
+            raise ValueError(
+                f"the langchain provider needs an extra package ({exc.name}); "
+                'install it with: pip install -e ".[langchain]"'
+            ) from exc
+        return langchain.LangChainProvider(model=model or langchain.DEFAULT_MODEL)
+    raise ValueError(f"unknown provider {name!r} (expected 'gemini', 'langchain' or 'fake')")
